@@ -62,6 +62,12 @@ def _level_attrs(m: SaltMonitor) -> dict[str, Any]:
             remaining_kg=_round(m.remaining_kg),
             bags_needed=m.bags_needed,
         )
+    # What the forecast is built on, for the chart on the card. At most a
+    # point every few hours; left out of the recorder.
+    step = max(1, len(m.samples) // 120)
+    attrs["chart"] = [
+        [int((s[0] + m.paused_total) * 1000), s[1]] for s in m.samples[::step]
+    ]
     return attrs
 
 
@@ -262,6 +268,7 @@ async def async_setup_entry(
 
 class SaltSensor(SaltMonitorEntity, SensorEntity):
     entity_description: SaltSensorDescription
+    _unrecorded_attributes = frozenset({"chart"})
 
     def __init__(self, monitor: SaltMonitor, description: SaltSensorDescription) -> None:
         super().__init__(monitor, description, "sensor")

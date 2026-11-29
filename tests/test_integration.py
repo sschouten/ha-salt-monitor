@@ -880,3 +880,67 @@ async def test_part_of_a_bag_teaches_the_capacity_too(
     # 12.5 kg for 8 points: about 156 kg in a full tank.
     assert entry.options["capacity_kg"] == 156
     assert _state(hass, "last_refill").attributes["added_kg"] == 12.5
+
+
+def test_replay_does_not_take_a_creeping_rise_for_refills():
+    """Measured on a real softener: a dip and a recovery spread over two days."""
+    from custom_components.salt_monitor.history import replay
+
+    levels = (
+        [66] * 6 + [54, 42, 48, 13, 20, 21, 27, 29, 29, 29, 36]
+        + [37] * 11 + [39, 42, 40, 39, 39, 38, 37, 35, 43, 48, 53, 52, 56] + [57] * 20
+    )
+    points = [[hour * 3600 + 1800, level] for hour, level in enumerate(levels)]
+    samples, refills, _ = replay(points, 10, 0.75)
+    assert refills == []
+    assert len(samples) == len(levels)
+
+
+async def test_slow_rise_is_not_a_refill_live(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    calls, _ = _mock_notify(hass)
+    await _setup(hass, level="20", options={"notify_low": False, "notify_empty": False})
+    level = 20.0
+    for _ in range(30):  # +1.5 points an hour, 45 points in total
+        freezer.tick(timedelta(hours=1))
+        level += 1.5
+        hass.states.async_set(LEVEL, f"{level:.1f}", ATTRS)
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+    assert _state(hass, "last_refill").state == "unknown"
+    assert len(calls) == 0
+
+
+async def test_reset_rebuilds_from_history(hass: HomeAssistant, monkeypatch):
+    from custom_components.salt_monitor import monitor as monitor_module
+
+    now = dt_util.utcnow().timestamp()
+    points = [[now - hour * 3600, 60 + hour * 0.05] for hour in range(20 * 24, 0, -1)]
+
+    async def fake_history(hass, entity_id, days):
+        return points
+
+    _mock_notify(hass)
+    await _setup(hass, level="60")
+    monitor = _monitor(hass)
+    monitor.refills = [
+        {"time": "2026-11-25T08:00:00+00:00", "before": 13, "after": 27, "added": 14, "imported": True},
+        {"time": "2026-11-26T08:00:00+00:00", "before": 30, "after": 80, "added": 50, "manual": False},
+    ]
+    monkeypatch.setattr(monitor_module, "async_load_history", fake_history)
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.salt_monitor_reset_forecast"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    # The refill seen live stays, the imported one is gone, and nothing is
+    # replayed over a history that already has a real refill.
+    assert [r["added"] for r in monitor.refills] == [50]
+
+    monitor.refills = [{"time": "2026-11-25T08:00:00+00:00", "added": 14, "imported": True}]
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.salt_monitor_reset_forecast"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert monitor.refills == []
+    assert len(monitor.samples) >= 20 * 24 - 2
+    assert _state(hass, "forecast_status").state == "available"
+    assert len(_state(hass, "level").attributes["chart"]) <= 130

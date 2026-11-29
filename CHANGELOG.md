@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.2
+
+- A refill is a rise within the hour. A level that creeps up over many hours no longer counts, live or in the history import.
+- Reset forecast rebuilds from the recorded history and works out imported refills again.
+- The chart also shows the levels the forecast is built on, and is drawn at the real width of the card.
+- The bag question is not asked for refills that came from the history import.
+
 ## 0.4.1
 
 - Bags can be entered in quarters, with the kilograms shown, and a top-up of 5 points or more is enough to ask for it and to learn the capacity from.
