@@ -1,110 +1,91 @@
 # Complete view (tab). Open een dashboard → Bewerken → "+" (view toevoegen) → drie puntjes →
-# Bewerken in YAML → plakken. Vereist saltwatch-card, de rest is standaard.
+# Bewerken in YAML → plakken. De Salt Monitor-kaart zit in de integratie, de rest is standaard.
 title: Zout
 path: zout
 icon: mdi:shaker-outline
 type: sections
 max_columns: 3
 sections:
-  - type: grid
-    cards:
-      - type: heading
-        heading: Zoutniveau
-        icon: mdi:shaker-outline
-      - type: custom:saltwatch-card
-        source: entities
-        level_entity: sensor.salt_monitor_level
-        threshold_entity: number.salt_monitor_low_threshold
-        status_entity: sensor.salt_monitor_status
-        forecast_entity: sensor.salt_monitor_days_until_low
-        forecast_status_entity: sensor.salt_monitor_forecast_status
-        forecast_details_entity: sensor.salt_monitor_forecast_details
-        metric_mode: both
-        display_mode: both
-      - type: button
-        entity: button.salt_monitor_mark_refilled
-        name: Markeer als bijgevuld
-        icon: mdi:check-circle-outline
-        show_state: false
-        tap_action:
-          action: perform-action
-          perform_action: button.press
-          target:
-            entity_id: button.salt_monitor_mark_refilled
-          confirmation:
-            text: Het zout nu als bijgevuld markeren?
-  - type: grid
-    cards:
-      - type: heading
-        heading: Prognose
-        icon: mdi:calendar-clock
-      - type: tile
-        entity: sensor.salt_monitor_days_until_low
-        name: Dagen tot bijna op
-        icon: mdi:calendar-alert
-      - type: tile
-        entity: sensor.salt_monitor_expected_low_date
-        name: Bijvullen rond
-        icon: mdi:calendar-check
-      - type: tile
-        entity: sensor.salt_monitor_days_until_empty
-        name: Dagen tot leeg
-        icon: mdi:calendar-remove
-      - type: tile
-        entity: sensor.salt_monitor_usage_per_day
-        name: Verbruik per dag
-        icon: mdi:trending-down
-      - type: tile
-        entity: sensor.salt_monitor_forecast_status
-        name: Prognose
-        icon: mdi:chart-line
-      - type: tile
-        entity: number.salt_monitor_low_threshold
-        name: Drempel bijna op
-        icon: mdi:arrow-collapse-down
-        features:
-          - type: numeric-input
-            style: buttons
-      - type: heading
-        heading: Bijvullen
-        icon: mdi:history
-      - type: tile
-        entity: sensor.salt_monitor_last_refill
-        name: Laatst bijgevuld
-        icon: mdi:history
-      - type: tile
-        entity: sensor.salt_monitor_days_since_refill
-        name: Dagen sinds bijvullen
-        icon: mdi:timer-outline
-      - type: tile
-        entity: sensor.salt_monitor_average_refill_interval
-        name: Gemiddeld interval
-        icon: mdi:timeline-clock-outline
-      - type: tile
-        entity: binary_sensor.salt_monitor_sensor_problem
-        name: Niveausensor
-        icon: mdi:access-point
-  - type: grid
-    cards:
-      - type: heading
-        heading: Verloop
-        icon: mdi:chart-areaspline
-      - type: statistics-graph
-        title: Zoutniveau, 30 dagen
-        entities:
-          - sensor.salt_monitor_level
-        days_to_show: 30
-        period: day
-        stat_types:
-          - mean
-        chart_type: line
-      - type: history-graph
-        title: Zoutniveau, 7 dagen
-        hours_to_show: 168
-        entities:
-          - entity: sensor.salt_monitor_level
-      - type: history-graph
-        title: Dagen tot bijna op
-        hours_to_show: 168
-        entities:
-          - entity: sensor.salt_monitor_days_until_low
+- type: grid
+  cards:
+  - type: heading
+    heading: Zoutniveau
+    icon: mdi:shaker-outline
+  - type: custom:salt-monitor-card
+    show_details: true
+    show_refill_button: true
+- type: grid
+  cards:
+  - type: heading
+    heading: Prognose
+    icon: mdi:calendar-clock
+  - type: tile
+    entity: sensor.salt_monitor_days_until_low
+    name: Dagen tot bijna op
+    icon: mdi:calendar-alert
+  - type: tile
+    entity: sensor.salt_monitor_expected_low_date
+    name: Bijvullen rond
+    icon: mdi:calendar-check
+  - type: tile
+    entity: sensor.salt_monitor_days_until_empty
+    name: Dagen tot leeg
+    icon: mdi:calendar-remove
+  - type: tile
+    entity: sensor.salt_monitor_usage_per_day
+    name: Verbruik per dag
+    icon: mdi:trending-down
+  - type: tile
+    entity: sensor.salt_monitor_forecast_status
+    name: Prognose
+    icon: mdi:chart-line
+  - type: tile
+    entity: number.salt_monitor_low_threshold
+    name: Drempel bijna op
+    icon: mdi:arrow-collapse-down
+    features:
+    - type: numeric-input
+      style: buttons
+  - type: heading
+    heading: Bijvullen
+    icon: mdi:history
+  - type: tile
+    entity: sensor.salt_monitor_last_refill
+    name: Laatst bijgevuld
+    icon: mdi:history
+  - type: tile
+    entity: sensor.salt_monitor_days_since_refill
+    name: Dagen sinds bijvullen
+    icon: mdi:timer-outline
+  - type: tile
+    entity: sensor.salt_monitor_average_refill_interval
+    name: Gemiddeld interval
+    icon: mdi:timeline-clock-outline
+  - type: tile
+    entity: binary_sensor.salt_monitor_sensor_problem
+    name: Niveausensor
+    icon: mdi:access-point
+- type: grid
+  cards:
+  - type: heading
+    heading: Verloop
+    icon: mdi:chart-areaspline
+  - type: statistics-graph
+    title: Zoutniveau, 30 dagen
+    entities:
+    - sensor.salt_monitor_level
+    days_to_show: 30
+    period: day
+    stat_types:
+    - mean
+    chart_type: line
+  - type: history-graph
+    title: Zoutniveau, 7 dagen
+    hours_to_show: 168
+    entities:
+    - entity: sensor.salt_monitor_level
+  - type: history-graph
+    title: Dagen tot bijna op
+    hours_to_show: 168
+    entities:
+    - entity: sensor.salt_monitor_days_until_low

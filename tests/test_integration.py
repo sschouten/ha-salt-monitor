@@ -399,3 +399,17 @@ async def test_notification_dropdown_lists_known_actions(hass: HomeAssistant):
     section = {str(k): v for k, v in result["data_schema"].schema.items()}["notifications"]
     fields = {str(k): v for k, v in section.schema.schema.items()}
     assert "120363@g.us" in fields["notify_target"].config["options"]
+
+
+async def test_card_is_served_and_registered(hass: HomeAssistant, hass_client):
+    await _setup(hass)
+    client = await hass_client()
+    response = await client.get("/salt_monitor/salt-monitor-card.js")
+    assert response.status == 200
+    body = await response.text()
+    assert 'customElements.define("salt-monitor-card"' in body
+
+    from homeassistant.components.frontend import DATA_EXTRA_MODULE_URL
+
+    urls = hass.data[DATA_EXTRA_MODULE_URL].urls
+    assert any(url.startswith("/salt_monitor/salt-monitor-card.js?v=") for url in urls)

@@ -6,10 +6,11 @@ Salt level forecast and refill tracking for water softeners in Home Assistant.
 
 Salt Monitor takes any sensor that reports the salt level as a percentage, learns how fast the salt is used and tells you when to refill. It works with a DIY ultrasonic sensor (an ESPHome example is included) or with a softener integration that already reports a level.
 
-It is built to pair with [saltwatch-card](https://github.com/thomasgregg/saltwatch-card): the entities use the same states as the SaltWatch firmware, so the card shows level, status and forecast without extra templates.
+Everything is in this one repository: the integration brings its own dashboard card, so there is nothing else to install.
 
 ## What it does
 
+- **Own dashboard card.** A tank with the level, status, refill forecast and low marker. It appears in the card picker by itself, in English or Dutch.
 - **Forecast.** Days until the salt is low, days until empty, expected refill date and usage per day, from a robust trend through the daily levels since the last refill. No forecast is shown until there is enough consistent evidence.
 - **Refill detection.** A rise in the level that lasts counts as a refill, starts a new cycle and is logged with the amount added and how long the previous fill lasted. A rise that falls back again (an open lid, a shifted salt surface) is ignored. Small top-ups can be marked with a button.
 - **Learns across refills.** The usage of earlier cycles is reused right after a refill and then gradually blended with the new cycle, so the forecast does not disappear for a week after every refill.
@@ -81,14 +82,29 @@ The low salt threshold is a number entity (`number.salt_monitor_low_threshold`, 
 | `button.salt_monitor_reset_forecast` | Forget the learned usage |
 | `button.salt_monitor_test_notification` | Send a test notification |
 
-The status and forecast states are English on purpose: saltwatch-card reads these exact texts and translates them itself.
+The status and forecast states are fixed English texts; the card translates them.
 
 ## Dashboard
 
-Install [saltwatch-card](https://github.com/thomasgregg/saltwatch-card) through HACS (custom repository, type **Dashboard**). Then use one of:
+The **Salt Monitor Card** is loaded by the integration. Edit a dashboard, choose **Add card** and search for "Salt Monitor". It finds its entities by itself; with more than one Salt Monitor you pick the one to show in the editor.
 
-- [`dashboards/salt-card.yaml`](dashboards/salt-card.yaml): the single card, to paste anywhere.
-- [`dashboards/salt-view.yaml`](dashboards/salt-view.yaml): a complete view (tab) with the card, forecast, refills and history. A Dutch version is in [`dashboards/salt-view.nl.yaml`](dashboards/salt-view.nl.yaml).
+```yaml
+type: custom:salt-monitor-card
+```
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `device_id` | first Salt Monitor | Which Salt Monitor to show |
+| `name` | Salt level | Title |
+| `show_details` | `true` | Usage per day and last refill |
+| `show_refill_button` | `false` | Button to mark a refill; press twice to confirm |
+| `compact` | `false` | Smaller layout |
+
+Tapping the card opens the history of the level. If the card does not show up right after installing, refresh the browser once.
+
+For a complete view (tab) with the card, forecast, refills and history, paste [`dashboards/salt-view.yaml`](dashboards/salt-view.yaml) or the Dutch [`dashboards/salt-view.nl.yaml`](dashboards/salt-view.nl.yaml).
+
+The status and forecast entities use the same states as the SaltWatch firmware, so [saltwatch-card](https://github.com/thomasgregg/saltwatch-card) also works with these entities if you prefer it.
 
 ## ESPHome sensor
 

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.0
+
+- Own dashboard card (`custom:salt-monitor-card`), served and registered by the integration. No separate card repository needed.
+- Notification action and target are dropdowns of what Home Assistant knows.
+- Dashboard views use the new card.
+
 ## 0.1.0
 
 First version.
