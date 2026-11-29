@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.4.0
+
+Faster:
+
+- A forecast from day one: the recorded history of the level sensor is read once when the integration starts, including earlier refills.
+- A refill is confirmed as soon as the readings are steady for five minutes instead of always after thirty.
+- The trend is recalculated when a sample is added instead of on every reading, and the card only asks for its chart once it is on screen.
+
+Simpler, with every option still there:
+
+- Vacation detection needs no setup: it follows Home Assistant's home zone. An own entity can still be chosen, and it can be switched off.
+- The water meter and the shopping list are suggested.
+- One list for the notifications you want instead of seven switches.
+- The tank capacity is learned from the number of bags you put in, asked on the card after a refill.
+- The full card holds the everyday settings: low threshold, warning days and a switch that silences all notifications.
+
 ## 0.3.0
 
 Simpler:

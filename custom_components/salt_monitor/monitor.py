@@ -31,22 +31,18 @@ from homeassistant.util import dt as dt_util
 
 from .const import (
     AWAY_STATES,
+    CONF_AUTO_PRESENCE,
     CONF_BAG_KG,
     CONF_BAG_PRICE,
     CONF_BRIDGE_LITERS,
     CONF_CAPACITY_KG,
+    CONF_CAPACITY_LEARNED,
     CONF_EMPTY_LEVEL,
     CONF_HEALTH_GRACE,
     CONF_HISTORY_DAYS,
     CONF_LEVEL_ENTITY,
     CONF_MIN_DAYS,
-    CONF_NOTIFY_BRIDGE,
-    CONF_NOTIFY_EMPTY,
-    CONF_NOTIFY_FORECAST,
-    CONF_NOTIFY_HEALTH,
-    CONF_NOTIFY_LOW,
-    CONF_NOTIFY_MONTHLY,
-    CONF_NOTIFY_REFILL,
+    CONF_NOTIFY_EVENTS,
     CONF_NOTIFY_TARGETS,
     CONF_PRESENCE_ENTITY,
     CONF_REFILL_CONFIRM,
@@ -77,11 +73,16 @@ from .const import (
     FORECAST_CONFIRMING,
     FORECAST_PAUSED,
     FORECAST_WAITING,
+    HOME_ZONE,
     HYSTERESIS,
     MAX_REFILLS_KEPT,
     MIN_CYCLE_LITERS,
+    MIN_LEARN_POINTS,
     MOBILE_ACTION_PREFIX,
     REFILL_KEEP,
+    STABLE_BAND,
+    STABLE_MINUTES,
+    STABLE_READINGS,
     STATUS_BRIDGE,
     STATUS_FAULT,
     STATUS_GOOD,
@@ -92,7 +93,8 @@ from .const import (
     TICK_MINUTES,
     VACATION_HOURS,
 )
-from .forecast import DAY, Forecast, compute
+from .forecast import DAY, Forecast, Trend, compute, trend
+from .history import async_load_history, replay
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -205,11 +207,21 @@ class SaltMonitor:
         self.refill_pending: bool = False
         self._last_reading: datetime | None = None
         self._computed: Forecast = Forecast(status=FORECAST_WAITING)
+        self._trend: Trend | None = None
+        self._trend_key: tuple[int, float] | None = None
+        # Run of steady readings, used to confirm a refill early
+        self._run_value: float | None = None
+        self._run_start: datetime | None = None
+        self._run_count: int = 0
         self.water: float | None = None  # litres
 
         # Persisted values
         self.level: float | None = None
         self.threshold: float = DEFAULT_LOW_THRESHOLD
+        self.warn_days: float = self._num(CONF_WARN_DAYS)
+        self.muted: bool = False
+        self.history_imported: bool = False
+        self.home_seen: bool = False
         self.samples: list[list[float]] = []
         self.refills: list[dict[str, Any]] = []
         self.previous_rate: float | None = None
@@ -244,6 +256,9 @@ class SaltMonitor:
 
     def _entity(self, key: str) -> str | None:
         return self.opt(key) or None
+
+    def _wants(self, kind: str) -> bool:
+        return kind in (self.opt(CONF_NOTIFY_EVENTS) or [])
 
     @property
     def level_entity(self) -> str:
@@ -298,6 +313,10 @@ class SaltMonitor:
         stored = await self._store.async_load() or {}
         self.level = stored.get("level")
         self.threshold = float(stored.get("threshold", DEFAULT_LOW_THRESHOLD))
+        self.warn_days = float(stored.get("warn_days", self._num(CONF_WARN_DAYS)))
+        self.muted = bool(stored.get("muted", False))
+        self.history_imported = bool(stored.get("history_imported", False))
+        self.home_seen = bool(stored.get("home_seen", False))
         self.samples = stored.get("samples", [])
         self.refills = stored.get("refills", [])
         self.previous_rate = stored.get("previous_rate")
@@ -321,6 +340,8 @@ class SaltMonitor:
         self.last_summary = stored.get("last_summary")
 
         now = dt_util.utcnow()
+        if not self.history_imported:
+            await self._async_import_history()
         self._read_water()
         self._update_presence(now)
         self._process_state(self.hass.states.get(self.level_entity), now)
@@ -337,7 +358,7 @@ class SaltMonitor:
                 self.hass, [self.level_entity], self._handle_source_report
             )
         )
-        extra = [e for e in (self.water_entity, self.presence_entity) if e]
+        extra = [e for e in (self.water_entity, self._presence_source()) if e]
         if extra:
             self._unsubs.append(
                 async_track_state_change_event(self.hass, extra, self._handle_extra_event)
@@ -366,6 +387,10 @@ class SaltMonitor:
         return {
             "level": self.level,
             "threshold": self.threshold,
+            "warn_days": self.warn_days,
+            "muted": self.muted,
+            "history_imported": self.history_imported,
+            "home_seen": self.home_seen,
             "samples": self.samples,
             "refills": self.refills[-MAX_REFILLS_KEPT:],
             "previous_rate": self.previous_rate,
@@ -428,6 +453,10 @@ class SaltMonitor:
         self._last_reading = now
         self._raw.append(value)
         stable = median(self._raw)
+        if self._run_value is None or abs(value - self._run_value) > STABLE_BAND:
+            self._run_value, self._run_start, self._run_count = value, now, 1
+        else:
+            self._run_count += 1
 
         if not self._check_refill(now, stable, value):
             self.level = stable
@@ -468,7 +497,15 @@ class SaltMonitor:
                 self.refill_pending = False
                 self._schedule_save()
                 return False
-            if now - since >= confirm:
+            # Steady readings mean the lid is back on: no need to wait it out.
+            steady = (
+                self._run_start is not None
+                and self._run_value is not None
+                and self._run_count >= STABLE_READINGS
+                and self._run_value - before >= jump * REFILL_KEEP
+                and now - self._run_start >= timedelta(minutes=STABLE_MINUTES)
+            )
+            if now - since >= confirm or steady:
                 self.candidate = None
                 self.refill_pending = False
                 self._register_refill(now, before=before, after=stable, manual=False)
@@ -551,7 +588,7 @@ class SaltMonitor:
         self._schedule_save()
 
         self._fire("refill", before=round(before, 1), after=round(after, 1), manual=manual)
-        if self.opt(CONF_NOTIFY_REFILL):
+        if self._wants("refill"):
             kg = self._msg("refill_kg", kg=record["added_kg"]) if record.get("added_kg") else ""
             interval = self._msg("refill_interval", days=lasted) if lasted and lasted >= 1 else ""
             self._send(self._msg("refill", before=before, after=after, kg=kg, interval=interval))
@@ -640,12 +677,31 @@ class SaltMonitor:
         return per_m3 / 100 * self.capacity_kg if self.capacity_kg > 0 else per_m3
 
     # --------------------------------------------------------------- presence
+    def _presence_source(self) -> str | None:
+        """The chosen presence entity, or the home zone when none is chosen."""
+        if self.presence_entity:
+            return self.presence_entity
+        if self.opt(CONF_AUTO_PRESENCE) and self.hass.states.get(HOME_ZONE) is not None:
+            return HOME_ZONE
+        return None
+
     def _is_away(self) -> bool:
-        entity = self.presence_entity
+        entity = self._presence_source()
         if not entity:
             return False
         state = self.hass.states.get(entity)
-        return state is not None and state.state.lower() in AWAY_STATES
+        if state is None:
+            return False
+        away = state.state.lower() in AWAY_STATES
+        if entity == HOME_ZONE and not self.presence_entity:
+            # The home zone counts people. Without tracked people it always
+            # says 0, so only trust it after it has seen somebody home.
+            if not away and state.state not in ("unknown", "unavailable"):
+                if not self.home_seen:
+                    self.home_seen = True
+                    self._schedule_save()
+            return away and self.home_seen
+        return away
 
     def _update_presence(self, now: datetime) -> None:
         if self._is_away():
@@ -767,12 +823,17 @@ class SaltMonitor:
     # ------------------------------------------------------------- evaluation
     @callback
     def _evaluate(self, now: datetime) -> None:
+        key = (len(self.samples), self.samples[-1][0] if self.samples else 0.0)
+        if key != self._trend_key:
+            # The trend only changes when a sample is added, about once an hour.
+            self._trend, self._trend_key = trend(self.samples), key
         self._computed = compute(
             self.samples,
             self.level,
             self.threshold,
             self._num(CONF_MIN_DAYS),
             self.previous_rate,
+            self._trend,
         )
         self._health_check(now)
         level = self.current_level
@@ -792,7 +853,7 @@ class SaltMonitor:
                 self._schedule_save()
                 self._fire("low", level=round(level, 1), threshold=self.threshold)
                 self._add_todo()
-                if self.opt(CONF_NOTIFY_LOW):
+                if self._wants("low"):
                     eta = self._msg("low_eta", days=fc.days_empty) if fc.days_empty else ""
                     self._send(
                         self._msg(
@@ -814,7 +875,7 @@ class SaltMonitor:
                 self.low_notified_at = now
                 self._schedule_save()
                 self._fire("low_reminder", level=round(level, 1))
-                if self.opt(CONF_NOTIFY_LOW):
+                if self._wants("low"):
                     self._send(
                         self._msg(
                             "reminder",
@@ -834,7 +895,7 @@ class SaltMonitor:
                 self.empty_notified = True
                 self._schedule_save()
                 self._fire("empty", level=round(level, 1))
-                if self.opt(CONF_NOTIFY_EMPTY):
+                if self._wants("empty"):
                     self._send(self._msg("empty", level=level), refill_action=True)
         elif self.empty_notified and level > empty_level + HYSTERESIS:
             self.empty_notified = False
@@ -846,13 +907,13 @@ class SaltMonitor:
             and not vacation
             and fc.status == FORECAST_AVAILABLE
             and fc.days_low is not None
-            and fc.days_low <= self._num(CONF_WARN_DAYS)
+            and fc.days_low <= self.warn_days
         ):
             self.forecast_notified = True
             self._schedule_save()
             self._fire("forecast", days=round(fc.days_low, 1), level=round(level, 1))
             self._add_todo()
-            if self.opt(CONF_NOTIFY_FORECAST):
+            if self._wants("forecast"):
                 when = self.expected_low_date
                 self._send(
                     self._msg(
@@ -869,7 +930,7 @@ class SaltMonitor:
             self.bridge_notified = True
             self._schedule_save()
             self._fire("salt_bridge", litres=round(self.water_since_drop or 0), level=round(level, 1))
-            if self.opt(CONF_NOTIFY_BRIDGE):
+            if self._wants("bridge"):
                 self._send(self._msg("bridge", liters=self.water_since_drop or 0, level=level))
 
     def _bags_text(self) -> str:
@@ -881,7 +942,7 @@ class SaltMonitor:
             self.health_notified = True
             self._schedule_save()
             self._fire("sensor_unavailable")
-            if self.opt(CONF_NOTIFY_HEALTH):
+            if self._wants("health"):
                 self._send(
                     self._msg(
                         "health_bad",
@@ -893,7 +954,7 @@ class SaltMonitor:
             self.health_notified = False
             self._schedule_save()
             self._fire("sensor_recovered")
-            if self.opt(CONF_NOTIFY_HEALTH):
+            if self._wants("health"):
                 self._send(self._msg("health_ok"))
 
     @callback
@@ -951,7 +1012,7 @@ class SaltMonitor:
         self.last_summary = previous["key"]
         self._schedule_save()
         self._fire("monthly_summary", **previous)
-        if not self.opt(CONF_NOTIFY_MONTHLY) or self.level is None:
+        if not self._wants("monthly") or self.level is None:
             return
         month_index = int(previous["key"][5:7]) - 1
         used_kg = (
@@ -982,6 +1043,8 @@ class SaltMonitor:
         )
 
     def _send(self, message: str, refill_action: bool = False) -> None:
+        if self.muted:
+            return  # events still fire, so your own automations keep working
         self.hass.async_create_task(self._async_send(message, refill_action))
 
     def _add_todo(self) -> None:
@@ -1090,3 +1153,86 @@ class SaltMonitor:
         self._evaluate(dt_util.utcnow())
         self._schedule_save()
         self._notify_listeners()
+
+    async def async_set_warn_days(self, value: float) -> None:
+        self.warn_days = float(value)
+        self._evaluate(dt_util.utcnow())
+        self._schedule_save()
+        self._notify_listeners()
+
+    async def async_set_muted(self, muted: bool) -> None:
+        self.muted = muted
+        self._schedule_save()
+        self._notify_listeners()
+
+    # ------------------------------------------------------- learn capacity
+    @property
+    def last_refill_bags(self) -> float | None:
+        return self.refills[-1].get("bags") if self.refills else None
+
+    async def async_set_bags(self, bags: float) -> None:
+        """Record how many bags went in; the tank capacity follows from that.
+
+        Three bags of 25 kg that raised the level by 60 points mean the tank
+        holds 125 kg between empty and full.
+        """
+        if not self.refills or bags <= 0 or self.bag_kg <= 0:
+            return
+        record = self.refills[-1]
+        record["bags"] = bags
+        record["added_kg"] = round(bags * self.bag_kg, 1)
+        if record.get("added", 0) >= MIN_LEARN_POINTS:
+            record["capacity_estimate"] = round(record["added_kg"] / (record["added"] / 100), 1)
+        self._schedule_save()
+        self._notify_listeners()
+
+        estimates = [r["capacity_estimate"] for r in self.refills if r.get("capacity_estimate")]
+        if estimates and (self.capacity_kg <= 0 or self.opt(CONF_CAPACITY_LEARNED)):
+            learned = round(median(estimates))
+            if learned != round(self.capacity_kg):
+                await self._store.async_save(self._data())
+                self.hass.config_entries.async_update_entry(
+                    self.entry,
+                    options={
+                        **self.entry.options,
+                        CONF_CAPACITY_KG: learned,
+                        CONF_CAPACITY_LEARNED: True,
+                    },
+                )
+
+    # ------------------------------------------------------- history import
+    async def _async_import_history(self) -> None:
+        """Replay the level sensor's recorded history, once, for a quick start."""
+        self.history_imported = True
+        real_refills = [r for r in self.refills if not (r.get("manual") and r.get("added", 0) < 1)]
+        if real_refills:
+            return  # already has a history of its own
+        try:
+            points = await async_load_history(
+                self.hass, self.level_entity, self._num(CONF_HISTORY_DAYS)
+            )
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Reading the history of %s failed", self.level_entity)
+            return
+        if len(points) < 24:
+            return
+        samples, refills, finished = replay(points, self._num(CONF_REFILL_JUMP), REFILL_KEEP)
+        if len(samples) <= len(self.samples):
+            return
+        for cycle in finished:
+            rate = compute(cycle, cycle[-1][1], 0.0, self._num(CONF_MIN_DAYS)).measured_rate
+            if rate:
+                self.previous_rate = round(
+                    rate if self.previous_rate is None else 0.5 * self.previous_rate + 0.5 * rate,
+                    4,
+                )
+        self.samples = samples
+        self.refills = refills[-MAX_REFILLS_KEPT:]
+        self._trend_key = None
+        self._schedule_save()
+        _LOGGER.info(
+            "Imported %s hourly levels and %s refills from the history of %s",
+            len(samples),
+            len(refills),
+            self.level_entity,
+        )

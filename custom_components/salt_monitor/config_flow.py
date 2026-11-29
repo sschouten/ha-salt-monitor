@@ -14,21 +14,17 @@ from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_AUTO_PRESENCE,
     CONF_BAG_KG,
     CONF_BAG_PRICE,
     CONF_BRIDGE_LITERS,
     CONF_CAPACITY_KG,
+    CONF_CAPACITY_LEARNED,
     CONF_EMPTY_LEVEL,
     CONF_HEALTH_GRACE,
     CONF_LEVEL_ENTITY,
     CONF_MIN_DAYS,
-    CONF_NOTIFY_BRIDGE,
-    CONF_NOTIFY_EMPTY,
-    CONF_NOTIFY_FORECAST,
-    CONF_NOTIFY_HEALTH,
-    CONF_NOTIFY_LOW,
-    CONF_NOTIFY_MONTHLY,
-    CONF_NOTIFY_REFILL,
+    CONF_NOTIFY_EVENTS,
     CONF_NOTIFY_TARGETS,
     CONF_PRESENCE_ENTITY,
     CONF_REFILL_CONFIRM,
@@ -37,11 +33,11 @@ from .const import (
     CONF_SMOOTHING,
     CONF_TODO_ENTITY,
     CONF_TODO_ITEM,
-    CONF_WARN_DAYS,
     CONF_WATER_ENTITY,
     DEFAULT_NAME,
     DEFAULTS,
     DOMAIN,
+    NOTIFY_EVENTS,
 )
 
 OPTIONAL_ENTITIES = (CONF_WATER_ENTITY, CONF_PRESENCE_ENTITY, CONF_TODO_ENTITY)
@@ -113,6 +109,34 @@ def _suggest_level_entity(hass: HomeAssistant) -> str | None:
     return candidates[0] if candidates else None
 
 
+def _suggest_water_entity(hass: HomeAssistant) -> str | None:
+    """A water meter: a total that only goes up, measured in water."""
+    candidates = [
+        state.entity_id
+        for state in hass.states.async_all("sensor")
+        if state.attributes.get("device_class") == SensorDeviceClass.WATER
+        and state.attributes.get("state_class") in ("total_increasing", "total")
+    ]
+    candidates.sort(key=lambda e: (0 if "meter" in e or "stand" in e else 1, len(e), e))
+    return candidates[0] if candidates else None
+
+
+def _suggest_todo_entity(hass: HomeAssistant) -> str | None:
+    """A to-do list that is clearly the shopping list."""
+    words = ("shopping", "boodschap", "grocer", "einkauf")
+    for entity_id in sorted(hass.states.async_entity_ids("todo")):
+        state = hass.states.get(entity_id)
+        if any(word in f"{entity_id} {state.name if state else ''}".lower() for word in words):
+            return entity_id
+    return None
+
+
+def _suggested(key: str, defaults: dict[str, Any], suggestion: str | None) -> vol.Optional:
+    return vol.Optional(
+        key, description={"suggested_value": defaults.get(key) or suggestion or None}
+    )
+
+
 def _options_schema(hass: HomeAssistant, d: dict[str, Any]) -> vol.Schema:
     return vol.Schema(
         {
@@ -123,14 +147,18 @@ def _options_schema(hass: HomeAssistant, d: dict[str, Any]) -> vol.Schema:
                             CONF_NOTIFY_TARGETS,
                             description={"suggested_value": d.get(CONF_NOTIFY_TARGETS) or []},
                         ): _targets_selector(hass, d.get(CONF_NOTIFY_TARGETS)),
-                        _req(CONF_NOTIFY_FORECAST, d): selector.BooleanSelector(),
-                        _req(CONF_NOTIFY_LOW, d): selector.BooleanSelector(),
+                        vol.Optional(
+                            CONF_NOTIFY_EVENTS,
+                            description={"suggested_value": d.get(CONF_NOTIFY_EVENTS)},
+                        ): selector.SelectSelector(
+                            selector.SelectSelectorConfig(
+                                options=NOTIFY_EVENTS,
+                                multiple=True,
+                                mode=selector.SelectSelectorMode.LIST,
+                                translation_key="notify_events",
+                            )
+                        ),
                         _req(CONF_REMIND_DAYS, d): _box(0, 30, 1, "d"),
-                        _req(CONF_NOTIFY_EMPTY, d): selector.BooleanSelector(),
-                        _req(CONF_NOTIFY_REFILL, d): selector.BooleanSelector(),
-                        _req(CONF_NOTIFY_BRIDGE, d): selector.BooleanSelector(),
-                        _req(CONF_NOTIFY_HEALTH, d): selector.BooleanSelector(),
-                        _req(CONF_NOTIFY_MONTHLY, d): selector.BooleanSelector(),
                     }
                 ),
                 {"collapsed": False},
@@ -148,12 +176,15 @@ def _options_schema(hass: HomeAssistant, d: dict[str, Any]) -> vol.Schema:
             vol.Required("extras"): section(
                 vol.Schema(
                     {
-                        _optional(CONF_WATER_ENTITY, d): selector.EntitySelector(
+                        _suggested(
+                            CONF_WATER_ENTITY, d, _suggest_water_entity(hass)
+                        ): selector.EntitySelector(
                             selector.EntitySelectorConfig(
                                 domain="sensor", device_class=SensorDeviceClass.WATER
                             )
                         ),
                         _req(CONF_BRIDGE_LITERS, d): _box(0, 100000, 100, "L"),
+                        _req(CONF_AUTO_PRESENCE, d): selector.BooleanSelector(),
                         _optional(CONF_PRESENCE_ENTITY, d): selector.EntitySelector(
                             selector.EntitySelectorConfig(
                                 domain=[
@@ -166,7 +197,9 @@ def _options_schema(hass: HomeAssistant, d: dict[str, Any]) -> vol.Schema:
                                 ]
                             )
                         ),
-                        _optional(CONF_TODO_ENTITY, d): selector.EntitySelector(
+                        _suggested(
+                            CONF_TODO_ENTITY, d, _suggest_todo_entity(hass)
+                        ): selector.EntitySelector(
                             selector.EntitySelectorConfig(domain="todo")
                         ),
                         _optional(CONF_TODO_ITEM, d): selector.TextSelector(),
@@ -177,7 +210,6 @@ def _options_schema(hass: HomeAssistant, d: dict[str, Any]) -> vol.Schema:
             vol.Required("advanced"): section(
                 vol.Schema(
                     {
-                        _req(CONF_WARN_DAYS, d): _box(0, 60, 1, "d"),
                         _req(CONF_MIN_DAYS, d): _box(1, 30, 1, "d"),
                         _req(CONF_EMPTY_LEVEL, d): _box(0, 50, 1, "%"),
                         _req(CONF_REFILL_JUMP, d): _box(2, 100, 1, "%"),
@@ -204,6 +236,9 @@ def _flatten(user_input: dict[str, Any]) -> dict[str, Any]:
     flat[CONF_NOTIFY_TARGETS] = [
         str(item).strip() for item in flat.get(CONF_NOTIFY_TARGETS) or [] if str(item).strip()
     ]
+    if "notifications" in user_input:
+        # An emptied list means: no notifications at all.
+        flat.setdefault(CONF_NOTIFY_EVENTS, [])
     return flat
 
 
@@ -215,7 +250,7 @@ def _invalid_targets(flat: dict[str, Any]) -> bool:
 class SaltMonitorConfigFlow(ConfigFlow, domain=DOMAIN):
     """Handle a config flow for Salt Monitor."""
 
-    VERSION = 2
+    VERSION = 3
 
     async def async_step_user(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
@@ -266,6 +301,13 @@ class SaltMonitorOptionsFlow(OptionsFlow):
             if _invalid_targets(flat):
                 errors["base"] = "invalid_target"
             else:
+                current = {**DEFAULTS, **self.config_entry.data, **self.config_entry.options}
+                # A capacity typed in by hand is no longer adjusted from bag counts.
+                flat[CONF_CAPACITY_LEARNED] = bool(
+                    current.get(CONF_CAPACITY_LEARNED)
+                    and float(flat.get(CONF_CAPACITY_KG) or 0)
+                    == float(current.get(CONF_CAPACITY_KG) or 0)
+                )
                 return self.async_create_entry(data=flat)
 
         defaults = {**DEFAULTS, **self.config_entry.data, **self.config_entry.options}

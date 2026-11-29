@@ -20,7 +20,25 @@ WATER_ATTRS = {"unit_of_measurement": "m³", "device_class": "water"}
 TARGETS = ["whatsapp.send_message 123@g.us", "notify.mobile_app_phone"]
 
 
-async def _setup(hass: HomeAssistant, level="90", options=None, version=2, data=None):
+EVENTS = ["forecast", "low", "empty", "refill", "bridge", "health"]  # monthly off in tests
+
+
+def _options(options):
+    """Tests name the notifications they do not want as notify_<kind>: False."""
+    options = dict(options or {})
+    events = list(EVENTS)
+    for key in [k for k in options if k.startswith("notify_") and isinstance(options[k], bool)]:
+        kind = key.removeprefix("notify_")
+        wanted = options.pop(key)
+        if wanted and kind not in events:
+            events.append(kind)
+        if not wanted and kind in events:
+            events.remove(kind)
+    options.setdefault("notify_events", events)
+    return options
+
+
+async def _setup(hass: HomeAssistant, level="90", options=None, version=3, data=None):
     hass.states.async_set(LEVEL, level, ATTRS)
     entry = MockConfigEntry(
         domain=DOMAIN,
@@ -31,8 +49,7 @@ async def _setup(hass: HomeAssistant, level="90", options=None, version=2, data=
         options={
             "smoothing_samples": 1,
             "refill_confirm": 0,
-            "notify_monthly": False,
-            **(options or {}),
+            **(_options(options) if version == 3 else (options or {})),
         },
         unique_id=LEVEL,
     )
@@ -268,6 +285,32 @@ async def test_refill_waits_for_confirmation(hass: HomeAssistant, freezer: Froze
     await _hours(hass, freezer, 35 / 60, step_minutes=5)
     assert _state(hass, "last_refill").attributes["added"] == 55
     assert len(calls) == 1
+
+
+async def test_refill_confirmed_early_when_readings_are_steady(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    """With the lid back on the level is steady; no need to wait the full 30 minutes."""
+    _mock_notify(hass)
+    await _setup(hass, level="40", options={"refill_confirm": 30, "smoothing_samples": 5})
+    for _ in range(5):
+        freezer.tick(timedelta(minutes=1))
+        hass.states.async_set(LEVEL, "40", ATTRS)
+        await hass.async_block_till_done()
+    # Lid off: the sensor sees all sorts of things for two minutes.
+    for value in ("97", "12", "88"):
+        freezer.tick(timedelta(seconds=40))
+        hass.states.async_set(LEVEL, value, ATTRS)
+        await hass.async_block_till_done()
+    assert _state(hass, "last_refill").state == "unknown"
+    # Lid on: steady readings around 92.
+    for minute in range(8):
+        freezer.tick(timedelta(minutes=1))
+        hass.states.async_set(LEVEL, "92" if minute % 2 else "91.5", ATTRS)
+        await hass.async_block_till_done()
+    refill = _state(hass, "last_refill")
+    assert refill.state != "unknown"
+    assert abs(refill.attributes["added"] - 52) <= 1
 
 
 async def test_refill_candidate_is_dropped_when_level_falls_back(
@@ -579,7 +622,12 @@ async def test_migration_from_version_1(hass: HomeAssistant):
         },
         options={"notify_forecast": False},
     )
-    assert entry.version == 2
+    assert entry.version == 3
+    # The old switches became one list; the one that was off stays off.
+    assert "notify_forecast" not in entry.options
+    assert entry.options["notify_events"] == [
+        "low", "empty", "refill", "bridge", "health", "monthly"
+    ]
     assert entry.data["notify_targets"] == [
         "whatsapp.send_message 120363000000000000@g.us",
         "notify.mobile_app_phone",
@@ -603,3 +651,203 @@ async def test_card_is_served_and_registered(hass: HomeAssistant, hass_client):
 
     urls = hass.data[DATA_EXTRA_MODULE_URL].urls
     assert any(url.startswith("/salt_monitor/salt-monitor-card.js?v=") for url in urls)
+
+
+# ------------------------------------------------------------ history import
+async def test_history_gives_a_forecast_right_away(hass: HomeAssistant, monkeypatch):
+    """Weeks of recorded levels mean no week of waiting after installing."""
+    from custom_components.salt_monitor import monitor as monitor_module
+
+    now = dt_util.utcnow().timestamp()
+    points = []
+    for hour in range(40 * 24, 0, -1):
+        day = hour / 24
+        # Refilled 15 days ago from 20 to 95, 1.5 %/day before and after.
+        level = 95 - (15 - day) * 1.5 if day <= 15 else 20 + (day - 15) * 1.5
+        points.append([now - hour * 3600, round(level, 2)])
+
+    async def fake_history(hass, entity_id, days):
+        assert entity_id == LEVEL
+        return points
+
+    monkeypatch.setattr(monitor_module, "async_load_history", fake_history)
+    _mock_notify(hass)
+    await _setup(hass, level="72.5", options={"smoothing_samples": 5, "refill_confirm": 30})
+
+    forecast = _state(hass, "forecast_status")
+    assert forecast.state == "available"
+    assert forecast.attributes["days_collected"] >= 14
+    assert abs(float(_state(hass, "usage_per_day").state) - 1.5) < 0.1
+    assert abs(float(_state(hass, "days_until_low").state) - 35) < 2
+    refill = _state(hass, "last_refill")
+    assert abs(refill.attributes["added"] - 75) <= 2
+    assert refill.attributes["imported"] is True
+    # The fill before that one taught the usage as well.
+    assert abs(_state(hass, "usage_per_day").attributes["learned_usage"] - 1.5) < 0.1
+
+
+async def test_history_is_imported_only_once(hass: HomeAssistant, monkeypatch):
+    from custom_components.salt_monitor import monitor as monitor_module
+
+    calls = []
+
+    async def fake_history(hass, entity_id, days):
+        calls.append(entity_id)
+        return []
+
+    monkeypatch.setattr(monitor_module, "async_load_history", fake_history)
+    entry = await _setup(hass)
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert calls == [LEVEL]
+
+
+def test_replay_ignores_spikes_and_waits_on_fresh_jumps():
+    from custom_components.salt_monitor.history import hourly_points, replay
+
+    raw = [(h * 3600 + 60, 50 - h * 0.05) for h in range(100)]
+    raw[40] = (40 * 3600 + 60, 99)  # one bad hour
+    points = hourly_points(raw)
+    samples, refills, finished = replay(points, 10, 0.75)
+    assert refills == [] and finished == []
+    assert len(samples) == 99
+
+    # A jump in the very last hour is left for the live monitor to confirm.
+    points.append([100 * 3600 + 1800, 95])
+    samples, refills, _ = replay(points, 10, 0.75)
+    assert refills == [] and samples[-1][1] < 50
+
+    # Hourly means fill the hours that have no raw readings.
+    merged = hourly_points([(7200 + 10, 40)], [(0, 42), (3600, 41), (7200, 99)])
+    assert [p[1] for p in merged] == [42, 41, 40]
+
+
+# ----------------------------------------------------------- zero-config away
+async def test_home_zone_is_used_without_configuration(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    _mock_notify(hass)
+    hass.states.async_set("zone.home", "0")
+    await _setup(hass)
+    # Nobody has ever been seen home: a zone that always says 0 is not trusted.
+    await _hours(hass, freezer, 30)
+    assert _monitor(hass).on_vacation() is False
+
+    hass.states.async_set("zone.home", "2")
+    await hass.async_block_till_done()
+    hass.states.async_set("zone.home", "0")
+    await hass.async_block_till_done()
+    await _hours(hass, freezer, 30)
+    assert _monitor(hass).on_vacation() is True
+    hass.states.async_set("zone.home", "1")
+    await hass.async_block_till_done()
+    assert _monitor(hass).on_vacation() is False
+
+
+async def test_home_zone_can_be_switched_off(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    _mock_notify(hass)
+    hass.states.async_set("zone.home", "1")
+    await _setup(hass, options={"auto_presence": False})
+    hass.states.async_set("zone.home", "0")
+    await hass.async_block_till_done()
+    await _hours(hass, freezer, 30)
+    assert _monitor(hass).on_vacation() is False
+
+
+# ------------------------------------------------------- settings on the card
+async def test_mute_switch_and_warn_days_number(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    calls, _ = _mock_notify(hass)
+    events = []
+    hass.bus.async_listen("salt_monitor_alert", lambda e: events.append(e.data["type"]))
+    await _setup(hass, level="30", options={"notify_forecast": False})
+    assert _state(hass, "notifications", "switch").state == "on"
+    assert float(_state(hass, "warn_days", "number").state) == 7
+
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.salt_monitor_notifications"}, blocking=True
+    )
+    hass.states.async_set(LEVEL, "19", ATTRS)
+    await hass.async_block_till_done()
+    assert len(calls) == 0  # silenced
+    assert events == ["low"]  # automations still get the event
+
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": "number.salt_monitor_warn_days", "value": 14},
+        blocking=True,
+    )
+    assert _monitor(hass).warn_days == 14
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert await hass.config_entries.async_reload(entry.entry_id)
+    await hass.async_block_till_done()
+    assert _state(hass, "notifications", "switch").state == "off"
+    assert float(_state(hass, "warn_days", "number").state) == 14
+
+
+async def test_capacity_is_learned_from_bags(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    _mock_notify(hass)
+    await _setup(hass, level="40", options={"notify_forecast": False})
+    assert hass.states.get("sensor.salt_monitor_remaining") is None
+    assert _state(hass, "level").attributes["bag_kg"] == 25
+
+    freezer.tick(timedelta(minutes=10))
+    hass.states.async_set(LEVEL, "100", ATTRS)  # +60 points
+    await hass.async_block_till_done()
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": "number.salt_monitor_bags_added", "value": 3},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+
+    # 3 bags of 25 kg for 60 points: the tank holds 125 kg.
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    assert entry.options["capacity_kg"] == 125
+    assert entry.options["capacity_learned"] is True
+    assert float(_state(hass, "remaining").state) == 125
+    refill = _state(hass, "last_refill").attributes
+    assert refill["bags"] == 3 and refill["added_kg"] == 75
+    assert float(_state(hass, "bags_added", "number").state) == 3
+
+
+async def test_options_suggest_water_meter_and_shopping_list(hass: HomeAssistant):
+    hass.states.async_set(
+        WATER, "100", {**WATER_ATTRS, "state_class": "total_increasing"}
+    )
+    hass.states.async_set("sensor.shower_water", "3", WATER_ATTRS)
+    hass.states.async_set("todo.boodschappen", "0")
+    hass.states.async_set("todo.klusjes", "0")
+    entry = await _setup(hass)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    sections = {str(k): v for k, v in result["data_schema"].schema.items()}
+    extras = {str(k): k for k in sections["extras"].schema.schema}
+    assert extras["water_entity"].description["suggested_value"] == WATER
+    assert extras["todo_entity"].description["suggested_value"] == "todo.boodschappen"
+    notifications = {str(k): v for k, v in sections["notifications"].schema.schema.items()}
+    assert notifications["notify_events"].config["options"] == [
+        "forecast", "low", "empty", "refill", "bridge", "health", "monthly"
+    ]
+
+    result = await hass.config_entries.options.async_configure(
+        result["flow_id"],
+        {
+            "notifications": {"notify_targets": [], "notify_events": ["low"], "remind_days": 3},
+            "salt": {"capacity_kg": 0, "bag_kg": 25, "bag_price": 0},
+            "extras": {"bridge_liters": 4000, "auto_presence": True},
+            "advanced": {
+                "min_days": 7,
+                "empty_level": 5,
+                "refill_jump": 10,
+                "refill_confirm": 30,
+                "smoothing_samples": 5,
+                "health_grace": 30,
+            },
+        },
+    )
+    assert result["type"] == "create_entry"
+    assert result["data"]["notify_events"] == ["low"]
+    assert result["data"]["water_entity"] == ""

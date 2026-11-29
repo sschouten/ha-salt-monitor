@@ -130,12 +130,14 @@ def compute(
     threshold: float,
     min_days: float,
     learned_rate: float | None = None,
+    tr: Trend | None = None,
 ) -> Forecast:
     """Work out when the level reaches the low threshold."""
     if level is None:
         return Forecast(status=FORECAST_WAITING, detail=DETAIL_WAITING)
 
-    tr = trend(samples)
+    if tr is None:
+        tr = trend(samples)
     learned = learned_rate if learned_rate and learned_rate >= MIN_RATE else None
     enough_days = tr.days >= min_days and tr.span >= min_days - 1
     consistent = tr.residual is not None and tr.residual <= MAX_RESIDUAL

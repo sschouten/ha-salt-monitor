@@ -11,15 +11,16 @@ Alles zit in deze ene repository: de integratie brengt zijn eigen dashboardkaart
 ## Wat het doet
 
 - **Eigen dashboardkaart.** Een ontharder met het zoutniveau, de status en de bijvulprognose. In de uitgebreide weergave toont dezelfde kaart ook een grafiek, de bijvulhistorie en de instellingen.
-- **Prognose.** Dagen tot het zout bijna op is, de verwachte bijvuldatum en het verbruik per dag, uit een robuuste trend door de dagwaarden sinds de laatste keer bijvullen. Er komt pas een prognose als er genoeg consistente data is.
-- **Bijvuldetectie.** Een stijging van het niveau die aanhoudt telt als bijvullen en wordt vastgelegd met de hoeveelheid en hoe lang de vorige vulling meeging. Een stijging die weer terugvalt (open deksel) wordt genegeerd. Kleine bijvullingen markeer je met een knop.
+- **Prognose, vanaf dag één.** Dagen tot het zout bijna op is, de verwachte bijvuldatum en het verbruik per dag, uit een robuuste trend door de dagwaarden sinds de laatste keer bijvullen. Bij het toevoegen leest de integratie de historie van je niveausensor in, dus met een paar weken historie heb je meteen een prognose en je eerdere bijvullingen.
+- **Geen prognose op dun bewijs.** Zonder genoeg consistente data zegt de status waarom.
+- **Bijvuldetectie.** Een stijging van het niveau telt als bijvullen zodra de metingen vijf minuten stabiel zijn, dus kort nadat het deksel er weer op zit. Een stijging die weer terugvalt (open deksel) wordt genegeerd. Elke bijvulling wordt vastgelegd met de hoeveelheid en hoe lang de vorige vulling meeging. Kleine bijvullingen markeer je met een knop.
 - **Leert over vullingen heen.** Het verbruik van eerdere vullingen wordt direct na het bijvullen gebruikt en daarna geleidelijk gemengd met de nieuwe.
 - **Zoutbrug-detectie.** Met een watermeter: als er water verbruikt blijft worden maar het zoutniveau niet zakt, is het zout waarschijnlijk samengeklonterd of regenereert de ontharder niet meer.
-- **Kilo's en kosten.** Met de inhoud van de bak: kilo's over, verbruik per maand, hoeveel zakken erbij passen en de kosten per jaar.
+- **Kilo's en kosten.** Kilo's over, verbruik per maand, hoeveel zakken erbij passen en de kosten per jaar. Je hoeft de inhoud van je bak niet te weten: na het bijvullen vraagt de kaart hoeveel zakken je erin deed en rekent het uit.
 - **Meldingen.** Vooraf waarschuwen, bijna op met een herhaalde herinnering, leeg, bijgevuld, zoutbrug, sensor onbereikbaar en een maandoverzicht. Naar zoveel doelen als je wilt, in het Nederlands of Engels.
 - **Knop Bijgevuld in de melding.** In de mobiele app heeft de melding een knop die het bijvullen markeert.
 - **Boodschappenlijst.** Zet "Zout kopen voor de waterontharder" op een to-do-lijst als het zout bijna op raakt.
-- **Rekening met vakantie.** Met een aanwezigheidsentiteit pauzeert de prognose als er langer dan een dag niemand thuis is.
+- **Rekening met vakantie.** De prognose pauzeert als er langer dan een dag niemand thuis is. Dit gebruikt de thuiszone van Home Assistant zelf, dus je hoeft niets in te stellen.
 
 ## Installatie
 
@@ -50,10 +51,10 @@ Al het andere is optioneel en staat onder **Configureren**:
 
 | Onderdeel | Instellingen |
 | --- | --- |
-| Meldingen | Doelen, welke meldingen je wilt, het herinneringsinterval (standaard elke 3 dagen) |
-| Kilo's en kosten | Zout in een volle bak (kg), zakgewicht (standaard 25 kg), prijs per zak |
-| Watermeter, aanwezigheid en boodschappenlijst | Watermeter en liters zonder daling voor een zoutbrug-waarschuwing (standaard 4000 L), wie er thuis is, to-do-lijst |
-| Geavanceerd | Dagen vooraf waarschuwen (7), dagen nodig voor een prognose (7), leeg-niveau (5 %), stijging voor bijvullen (10 %) en bevestigingstijd (30 min), afvlakking (5), sensormarge (30 min) |
+| Meldingen | Doelen, één lijst met de meldingen die je wilt, het herinneringsinterval (standaard elke 3 dagen) |
+| Kilo's en kosten | Zakgewicht (standaard 25 kg), prijs per zak, en het zout in een volle bak als je dat liever intypt dan laat leren |
+| Watermeter, aanwezigheid en boodschappenlijst | Watermeter en liters zonder daling voor een zoutbrug-waarschuwing (standaard 4000 L), pauzeren als er niemand thuis is (aan), to-do-lijst. Een gevonden watermeter en boodschappenlijst zijn al ingevuld |
+| Geavanceerd | Dagen nodig voor een prognose (7), leeg-niveau (5 %), stijging voor bijvullen (10 %) en langste bevestigingstijd (30 min), afvlakking (5), sensormarge (30 min) |
 
 ## Dashboardkaart
 
@@ -75,6 +76,8 @@ layout: full
 
 Een gangbare opzet is een `compact` kaartje op je hoofddashboard met `navigation_path` naar een view met de `full` kaart.
 
+De uitgebreide kaart bevat ook de dagelijkse instellingen: de drempel, hoeveel dagen vooraf je gewaarschuwd wordt, een schakelaar die alle meldingen stilzet, en de vraag hoeveel zakken erin gingen na het bijvullen.
+
 ## Entiteiten
 
 Standaard aan:
@@ -91,6 +94,9 @@ Standaard aan:
 | `binary_sensor.salt_monitor_low_salt` | Aan als het niveau op of onder de drempel is |
 | `binary_sensor.salt_monitor_sensor_problem` | Aan als de niveausensor te lang onbereikbaar is |
 | `number.salt_monitor_low_threshold` | Drempel zout bijna op, standaard 20 % |
+| `number.salt_monitor_warn_days` | Hoeveel dagen vooraf de waarschuwing komt, standaard 7 |
+| `number.salt_monitor_bags_added` | Zakken bij de laatste bijvulling; hieruit wordt de inhoud van de bak geleerd |
+| `switch.salt_monitor_notifications` | Uit zet alle meldingen stil; de events blijven komen |
 | `button.salt_monitor_mark_refilled` | Handmatig een nieuwe vulling starten |
 | `button.salt_monitor_reset_forecast` | Het geleerde verbruik vergeten |
 | `button.salt_monitor_test_notification` | Testmelding versturen |
@@ -99,7 +105,7 @@ Worden aangemaakt als je ze instelt:
 
 | Entiteit | Vereist |
 | --- | --- |
-| `sensor.salt_monitor_remaining`, `..._usage_per_month`, `..._bags_needed` | Inhoud van de bak in kg |
+| `sensor.salt_monitor_remaining`, `..._usage_per_month`, `..._bags_needed` | Inhoud van de bak in kg, ingetypt of geleerd uit een aantal zakken |
 | `sensor.salt_monitor_yearly_cost` | Inhoud van de bak en prijs per zak |
 | `binary_sensor.salt_monitor_salt_bridge`, `sensor.salt_monitor_water_since_level_drop`, `sensor.salt_monitor_usage_per_m3` | Watermeter |
 
@@ -132,7 +138,11 @@ Eén keer per uur wordt het gefilterde niveau opgeslagen, en elke dag met genoeg
 
 Een ultrasone sensor meet de bovenkant van het zout, dus een scheef oppervlak zie je terug in het niveau; strijk het zout glad na het bijvullen voor het beste resultaat.
 
-## Upgraden vanaf 0.2
+## Upgraden
+
+Vanaf 0.3: de meldingsschakelaars zijn één lijst geworden en de waarschuwingsdagen een number-entiteit; beide worden automatisch omgezet.
+
+Vanaf 0.2:
 
 - De twee velden voor meldingsactie en -doel zijn één lijst geworden; je instellingen worden automatisch omgezet.
 - Status en prognose zijn nu vertaalde waarden (`good`, `low`, `available`, `learning`, ...) in plaats van vaste Engelse teksten. Automations die deze waarden vergelijken hebben de nieuwe waarden nodig. De entiteiten doen de SaltWatch-firmware niet meer na, dus saltwatch-card wordt niet meer ondersteund; gebruik de meegeleverde kaart.

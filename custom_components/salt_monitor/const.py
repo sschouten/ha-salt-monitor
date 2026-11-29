@@ -10,6 +10,9 @@ CONF_LEVEL_ENTITY = "level_entity"
 
 # Notifications
 CONF_NOTIFY_TARGETS = "notify_targets"
+CONF_NOTIFY_EVENTS = "notify_events"
+CONF_REMIND_DAYS = "remind_days"
+# Removed in config entry version 3 (one list instead of switches)
 CONF_NOTIFY_LOW = "notify_low"
 CONF_NOTIFY_EMPTY = "notify_empty"
 CONF_NOTIFY_FORECAST = "notify_forecast"
@@ -17,9 +20,19 @@ CONF_NOTIFY_REFILL = "notify_refill"
 CONF_NOTIFY_HEALTH = "notify_health"
 CONF_NOTIFY_BRIDGE = "notify_bridge"
 CONF_NOTIFY_MONTHLY = "notify_monthly"
-CONF_REMIND_DAYS = "remind_days"
+OLD_NOTIFY_SWITCHES = {
+    "forecast": CONF_NOTIFY_FORECAST,
+    "low": CONF_NOTIFY_LOW,
+    "empty": CONF_NOTIFY_EMPTY,
+    "refill": CONF_NOTIFY_REFILL,
+    "bridge": CONF_NOTIFY_BRIDGE,
+    "health": CONF_NOTIFY_HEALTH,
+    "monthly": CONF_NOTIFY_MONTHLY,
+}
 
-# Removed in config entry version 2, kept for the migration
+NOTIFY_EVENTS = ["forecast", "low", "empty", "refill", "bridge", "health", "monthly"]
+
+# Removed in config entry version 2 (one target list instead of two pairs)
 CONF_NOTIFY_ACTION = "notify_action"
 CONF_NOTIFY_TARGET = "notify_target"
 CONF_NOTIFY_ACTION_2 = "notify_action_2"
@@ -29,6 +42,7 @@ CONF_NOTIFY_TARGET_2 = "notify_target_2"
 CONF_CAPACITY_KG = "capacity_kg"
 CONF_BAG_KG = "bag_kg"
 CONF_BAG_PRICE = "bag_price"
+CONF_CAPACITY_LEARNED = "capacity_learned"
 
 # Water usage (salt bridge detection)
 CONF_WATER_ENTITY = "water_entity"
@@ -36,6 +50,7 @@ CONF_BRIDGE_LITERS = "bridge_liters"
 
 # Extras
 CONF_PRESENCE_ENTITY = "presence_entity"
+CONF_AUTO_PRESENCE = "auto_presence"
 CONF_TODO_ENTITY = "todo_entity"
 CONF_TODO_ITEM = "todo_item"
 
@@ -51,20 +66,16 @@ CONF_HEALTH_GRACE = "health_grace"
 
 DEFAULTS: dict[str, object] = {
     CONF_NOTIFY_TARGETS: [],
-    CONF_NOTIFY_LOW: True,
-    CONF_NOTIFY_EMPTY: True,
-    CONF_NOTIFY_FORECAST: True,
-    CONF_NOTIFY_REFILL: True,
-    CONF_NOTIFY_HEALTH: True,
-    CONF_NOTIFY_BRIDGE: True,
-    CONF_NOTIFY_MONTHLY: True,
+    CONF_NOTIFY_EVENTS: list(NOTIFY_EVENTS),
     CONF_REMIND_DAYS: 3,
     CONF_CAPACITY_KG: 0,
     CONF_BAG_KG: 25,
     CONF_BAG_PRICE: 0,
+    CONF_CAPACITY_LEARNED: False,
     CONF_WATER_ENTITY: "",
     CONF_BRIDGE_LITERS: 4000,
     CONF_PRESENCE_ENTITY: "",
+    CONF_AUTO_PRESENCE: True,
     CONF_TODO_ENTITY: "",
     CONF_TODO_ITEM: "",
     CONF_EMPTY_LEVEL: 5,
@@ -105,6 +116,13 @@ VACATION_HOURS = 24
 # Usage per m3 of water is only reported after this much water in the cycle
 MIN_CYCLE_LITERS = 500.0
 SUMMARY_HOUR = 9
+# A refill is confirmed early once the readings have been steady this long
+STABLE_MINUTES = 5
+STABLE_BAND = 2.0
+STABLE_READINGS = 3
+# A refill must add at least this much before it is used to learn the capacity
+MIN_LEARN_POINTS = 10.0
+HOME_ZONE = "zone.home"
 
 # Entity states (translated through the translation files)
 STATUS_GOOD = "good"
