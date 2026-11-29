@@ -1,0 +1,12 @@
+{
+  "domain": "salt_monitor",
+  "name": "Salt Monitor",
+  "codeowners": ["@sschouten"],
+  "config_flow": true,
+  "documentation": "https://github.com/sschouten/ha-salt-monitor",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/sschouten/ha-salt-monitor/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

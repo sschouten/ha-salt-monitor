@@ -1,0 +1,110 @@
+# Complete view (tab). Open a dashboard → Edit → "+" (add view) → three dots →
+# Edit in YAML → paste. Requires saltwatch-card, all other cards are built in.
+title: Salt
+path: salt
+icon: mdi:shaker-outline
+type: sections
+max_columns: 3
+sections:
+  - type: grid
+    cards:
+      - type: heading
+        heading: Salt level
+        icon: mdi:shaker-outline
+      - type: custom:saltwatch-card
+        source: entities
+        level_entity: sensor.salt_monitor_level
+        threshold_entity: number.salt_monitor_low_threshold
+        status_entity: sensor.salt_monitor_status
+        forecast_entity: sensor.salt_monitor_days_until_low
+        forecast_status_entity: sensor.salt_monitor_forecast_status
+        forecast_details_entity: sensor.salt_monitor_forecast_details
+        metric_mode: both
+        display_mode: both
+      - type: button
+        entity: button.salt_monitor_mark_refilled
+        name: Mark as refilled
+        icon: mdi:check-circle-outline
+        show_state: false
+        tap_action:
+          action: perform-action
+          perform_action: button.press
+          target:
+            entity_id: button.salt_monitor_mark_refilled
+          confirmation:
+            text: Mark the salt as refilled now?
+  - type: grid
+    cards:
+      - type: heading
+        heading: Forecast
+        icon: mdi:calendar-clock
+      - type: tile
+        entity: sensor.salt_monitor_days_until_low
+        name: Days until low
+        icon: mdi:calendar-alert
+      - type: tile
+        entity: sensor.salt_monitor_expected_low_date
+        name: Refill around
+        icon: mdi:calendar-check
+      - type: tile
+        entity: sensor.salt_monitor_days_until_empty
+        name: Days until empty
+        icon: mdi:calendar-remove
+      - type: tile
+        entity: sensor.salt_monitor_usage_per_day
+        name: Usage per day
+        icon: mdi:trending-down
+      - type: tile
+        entity: sensor.salt_monitor_forecast_status
+        name: Forecast
+        icon: mdi:chart-line
+      - type: tile
+        entity: number.salt_monitor_low_threshold
+        name: Low threshold
+        icon: mdi:arrow-collapse-down
+        features:
+          - type: numeric-input
+            style: buttons
+      - type: heading
+        heading: Refills
+        icon: mdi:history
+      - type: tile
+        entity: sensor.salt_monitor_last_refill
+        name: Last refill
+        icon: mdi:history
+      - type: tile
+        entity: sensor.salt_monitor_days_since_refill
+        name: Days since refill
+        icon: mdi:timer-outline
+      - type: tile
+        entity: sensor.salt_monitor_average_refill_interval
+        name: Average interval
+        icon: mdi:timeline-clock-outline
+      - type: tile
+        entity: binary_sensor.salt_monitor_sensor_problem
+        name: Level sensor
+        icon: mdi:access-point
+  - type: grid
+    cards:
+      - type: heading
+        heading: History
+        icon: mdi:chart-areaspline
+      - type: statistics-graph
+        title: Salt level, 30 days
+        entities:
+          - sensor.salt_monitor_level
+        days_to_show: 30
+        period: day
+        stat_types:
+          - mean
+        chart_type: line
+      - type: history-graph
+        title: Salt level, 7 days
+        hours_to_show: 168
+        entities:
+          - entity: sensor.salt_monitor_level
+      - type: history-graph
+        title: Days until low
+        hours_to_show: 168
+        entities:
+          - entity: sensor.salt_monitor_days_until_low
