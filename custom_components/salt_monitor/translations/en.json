@@ -41,10 +41,12 @@
               "notify_low": "Notify when salt is low",
               "notify_empty": "Notify when the tank is (almost) empty",
               "notify_refill": "Notify when a refill is detected",
-              "notify_health": "Notify when the level sensor is unreachable"
+              "notify_health": "Notify when the level sensor is unreachable",
+              "remind_days": "Remind again while salt stays low, every"
             },
             "data_description": {
-              "notify_target": "For example a WhatsApp group id, or a notify entity when using notify.send_message. Leave empty for notify.mobile_app_*."
+              "notify_target": "For example a WhatsApp group id, or a notify entity when using notify.send_message. Leave empty for notify.mobile_app_*.",
+              "remind_days": "0 turns the reminder off."
             }
           },
           "forecast": {
@@ -60,10 +62,12 @@
             "name": "Refill detection",
             "data": {
               "refill_jump": "Rise that counts as a refill",
-              "smoothing_samples": "Readings used for smoothing"
+              "smoothing_samples": "Readings used for smoothing",
+              "refill_confirm": "Minutes a rise must last to count as a refill"
             },
             "data_description": {
-              "smoothing_samples": "The level is the median of this many readings, which removes outliers. Use 1 for sensors that update rarely."
+              "smoothing_samples": "The level is the median of this many readings, which removes outliers. Use 1 for sensors that update rarely.",
+              "refill_confirm": "Keeps an open lid or a shifted salt surface from counting as a refill. 0 confirms at once."
             }
           },
           "health": {
@@ -81,30 +85,69 @@
   },
   "entity": {
     "sensor": {
-      "level": { "name": "Salt level" },
-      "status": { "name": "Salt status" },
-      "days_until_low": { "name": "Estimated days until low salt" },
-      "days_until_empty": { "name": "Estimated days until empty" },
-      "expected_low_date": { "name": "Expected low salt date" },
-      "usage_per_day": { "name": "Salt usage per day" },
-      "forecast_status": { "name": "Forecast status" },
-      "forecast_details": { "name": "Forecast details" },
-      "last_refill": { "name": "Last refill" },
-      "days_since_refill": { "name": "Days since refill" },
-      "average_refill_interval": { "name": "Average refill interval" },
-      "samples": { "name": "Forecast samples" }
+      "level": {
+        "name": "Salt level"
+      },
+      "status": {
+        "name": "Salt status"
+      },
+      "days_until_low": {
+        "name": "Estimated days until low salt"
+      },
+      "days_until_empty": {
+        "name": "Estimated days until empty"
+      },
+      "expected_low_date": {
+        "name": "Expected low salt date"
+      },
+      "usage_per_day": {
+        "name": "Salt usage per day"
+      },
+      "forecast_status": {
+        "name": "Forecast status"
+      },
+      "forecast_details": {
+        "name": "Forecast details"
+      },
+      "last_refill": {
+        "name": "Last refill"
+      },
+      "days_since_refill": {
+        "name": "Days since refill"
+      },
+      "average_refill_interval": {
+        "name": "Average refill interval"
+      },
+      "samples": {
+        "name": "Forecast samples"
+      },
+      "forecast_confidence": {
+        "name": "Forecast confidence"
+      }
     },
     "binary_sensor": {
-      "low_salt": { "name": "Low salt" },
-      "sensor_problem": { "name": "Level sensor problem" }
+      "low_salt": {
+        "name": "Low salt"
+      },
+      "sensor_problem": {
+        "name": "Level sensor problem"
+      }
     },
     "number": {
-      "low_threshold": { "name": "Low salt threshold" }
+      "low_threshold": {
+        "name": "Low salt threshold"
+      }
     },
     "button": {
-      "mark_refilled": { "name": "Mark as refilled" },
-      "test_notification": { "name": "Send test notification" },
-      "reset_forecast": { "name": "Reset forecast" }
+      "mark_refilled": {
+        "name": "Mark as refilled"
+      },
+      "test_notification": {
+        "name": "Send test notification"
+      },
+      "reset_forecast": {
+        "name": "Reset forecast"
+      }
     }
   }
 }
