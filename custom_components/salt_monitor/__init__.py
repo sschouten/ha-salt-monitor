@@ -13,7 +13,14 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.typing import ConfigType
 from homeassistant.loader import async_get_integration
 
-from .const import DOMAIN
+from .const import (
+    CONF_NOTIFY_ACTION,
+    CONF_NOTIFY_ACTION_2,
+    CONF_NOTIFY_TARGET,
+    CONF_NOTIFY_TARGET_2,
+    CONF_NOTIFY_TARGETS,
+    DOMAIN,
+)
 from .monitor import SaltMonitor
 
 CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
@@ -39,6 +46,43 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     )
     # The version in the URL makes browsers fetch the card again after an update.
     add_extra_js_url(hass, f"{CARD_URL}?v={integration.version}")
+    return True
+
+
+def _migrate_targets(data: dict) -> dict:
+    """Version 1 had two action/target pairs; version 2 has one list."""
+    data = dict(data)
+    targets: list[str] = list(data.get(CONF_NOTIFY_TARGETS) or [])
+    for action_key, target_key in (
+        (CONF_NOTIFY_ACTION, CONF_NOTIFY_TARGET),
+        (CONF_NOTIFY_ACTION_2, CONF_NOTIFY_TARGET_2),
+    ):
+        action = (data.pop(action_key, "") or "").strip()
+        target = (data.pop(target_key, "") or "").strip()
+        if not action:
+            continue
+        if action == "notify.send_message":
+            item = target  # the notify entity itself
+        else:
+            item = f"{action} {target}".strip()
+        if item and item not in targets:
+            targets.append(item)
+    if targets or CONF_NOTIFY_TARGETS in data:
+        data[CONF_NOTIFY_TARGETS] = targets
+    return data
+
+
+async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    """Migrate old config entries."""
+    if entry.version == 1:
+        old_keys = (CONF_NOTIFY_ACTION, CONF_NOTIFY_ACTION_2)
+        data = _migrate_targets(entry.data)
+        options = dict(entry.options)
+        if any(key in options for key in old_keys):
+            # Options overrule data, also when the action was emptied there.
+            options = _migrate_targets(options)
+            options.setdefault(CONF_NOTIFY_TARGETS, [])
+        hass.config_entries.async_update_entry(entry, data=data, options=options, version=2)
     return True
 
 

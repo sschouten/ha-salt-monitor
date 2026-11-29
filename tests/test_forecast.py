@@ -9,7 +9,9 @@ from custom_components.salt_monitor.const import (
     CONFIDENCE_MEDIUM,
     DETAIL_INCONSISTENT,
     DETAIL_INSUFFICIENT,
+    DETAIL_LEARNING,
     DETAIL_LOW,
+    DETAIL_MEASURED,
     DETAIL_PREVIOUS,
     FORECAST_AVAILABLE,
     FORECAST_INSUFFICIENT,
@@ -51,10 +53,11 @@ def test_waiting_without_level():
     assert compute([], None, 20, 7).status == FORECAST_WAITING
 
 
-def test_learning_details_match_card_format():
+def test_learning_reports_progress():
     fc = compute(_line(4, 90, 1), 86, 20, 7)
     assert fc.status == FORECAST_LEARNING
-    assert fc.details == "4 of 7 days collected"
+    assert fc.detail == DETAIL_LEARNING
+    assert (fc.days_collected, fc.days_needed) == (4, 7)
     assert fc.days_low is None
 
 
@@ -62,7 +65,8 @@ def test_available_forecast():
     fc = compute(_line(10, 90, 2), 70, 20, 7)
     assert fc.status == FORECAST_AVAILABLE
     assert fc.basis == BASIS_MEASURED
-    assert fc.details == "Based on 10 days of data"
+    assert fc.detail == DETAIL_MEASURED
+    assert fc.days_collected == 10
     assert fc.confidence == CONFIDENCE_MEDIUM
     assert round(fc.days_low, 1) == 25.0
     assert round(fc.days_empty, 1) == 35.0
@@ -77,7 +81,7 @@ def test_learned_rate_bridges_learning():
     fc = compute(_line(1, 100, 2), 98, 20, 7, learned_rate=2.0)
     assert fc.status == FORECAST_AVAILABLE
     assert fc.basis == BASIS_PREVIOUS
-    assert fc.details == DETAIL_PREVIOUS
+    assert fc.detail == DETAIL_PREVIOUS
     assert fc.confidence == CONFIDENCE_LOW
     assert round(fc.days_low, 1) == 39.0
     assert fc.measured_rate is None
@@ -98,7 +102,7 @@ def test_current_cycle_is_blended_with_learned_rate():
 def test_insufficient_change():
     fc = compute(_line(10, 80, 0.1), 79, 20, 7)
     assert fc.status == FORECAST_INSUFFICIENT
-    assert fc.details == DETAIL_INSUFFICIENT
+    assert fc.detail == DETAIL_INSUFFICIENT
     assert fc.days_low is None
 
 
@@ -110,12 +114,12 @@ def test_inconsistent_readings():
         samples += [[(day * 24 + h) * HOUR, level] for h in range(24)]
     fc = compute(samples, 60, 20, 7)
     assert fc.status == FORECAST_INSUFFICIENT
-    assert fc.details == DETAIL_INCONSISTENT
+    assert fc.detail == DETAIL_INCONSISTENT
 
 
 def test_low_reports_zero_days():
     fc = compute(_line(10, 35, 2), 15, 20, 7)
     assert fc.status == FORECAST_LOW
-    assert fc.details == DETAIL_LOW
+    assert fc.detail == DETAIL_LOW
     assert fc.days_low == 0
     assert round(fc.days_empty, 1) == 7.5

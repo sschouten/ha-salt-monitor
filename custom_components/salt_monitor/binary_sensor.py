@@ -41,13 +41,24 @@ BINARY_SENSORS: tuple[SaltBinaryDescription, ...] = (
 )
 
 
+SALT_BRIDGE = SaltBinaryDescription(
+    key="salt_bridge",
+    translation_key="salt_bridge",
+    device_class=BinarySensorDeviceClass.PROBLEM,
+    value_fn=lambda m: m.salt_bridge,
+)
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: SaltMonitorConfigEntry,
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     monitor = entry.runtime_data
-    async_add_entities(SaltBinarySensor(monitor, d) for d in BINARY_SENSORS)
+    descriptions = list(BINARY_SENSORS)
+    if monitor.water_entity:
+        descriptions.append(SALT_BRIDGE)
+    async_add_entities(SaltBinarySensor(monitor, d) for d in descriptions)
 
 
 class SaltBinarySensor(SaltMonitorEntity, BinarySensorEntity):

@@ -6,6 +6,7 @@ from collections import deque
 from collections.abc import Callable
 from datetime import date, datetime, timedelta
 import logging
+import re
 from statistics import median
 from typing import Any
 
@@ -22,49 +23,74 @@ from homeassistant.core import (
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_state_report_event,
+    async_track_time_change,
     async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
+    AWAY_STATES,
+    CONF_BAG_KG,
+    CONF_BAG_PRICE,
+    CONF_BRIDGE_LITERS,
+    CONF_CAPACITY_KG,
     CONF_EMPTY_LEVEL,
     CONF_HEALTH_GRACE,
     CONF_HISTORY_DAYS,
     CONF_LEVEL_ENTITY,
     CONF_MIN_DAYS,
-    CONF_NOTIFY_ACTION,
-    CONF_NOTIFY_ACTION_2,
+    CONF_NOTIFY_BRIDGE,
     CONF_NOTIFY_EMPTY,
     CONF_NOTIFY_FORECAST,
     CONF_NOTIFY_HEALTH,
     CONF_NOTIFY_LOW,
+    CONF_NOTIFY_MONTHLY,
     CONF_NOTIFY_REFILL,
-    CONF_NOTIFY_TARGET,
-    CONF_NOTIFY_TARGET_2,
+    CONF_NOTIFY_TARGETS,
+    CONF_PRESENCE_ENTITY,
     CONF_REFILL_CONFIRM,
     CONF_REFILL_JUMP,
     CONF_REMIND_DAYS,
     CONF_SMOOTHING,
+    CONF_TODO_ENTITY,
+    CONF_TODO_ITEM,
     CONF_WARN_DAYS,
+    CONF_WATER_ENTITY,
     DEFAULT_LOW_THRESHOLD,
     DEFAULTS,
     DETAIL_CONFIRMING,
+    DETAIL_INCONSISTENT,
+    DETAIL_INSUFFICIENT,
     DETAIL_INVALID,
+    DETAIL_LEARNING,
+    DETAIL_LOW,
+    DETAIL_MEASURED,
+    DETAIL_PAUSED,
+    DETAIL_PREVIOUS,
+    DETAIL_WAITING,
     DOMAIN,
+    DROP_STEP,
     EVENT_ALERT,
+    EVENT_MOBILE_ACTION,
     FORECAST_AVAILABLE,
     FORECAST_CONFIRMING,
+    FORECAST_PAUSED,
     FORECAST_WAITING,
     HYSTERESIS,
     MAX_REFILLS_KEPT,
+    MIN_CYCLE_LITERS,
+    MOBILE_ACTION_PREFIX,
     REFILL_KEEP,
+    STATUS_BRIDGE,
     STATUS_FAULT,
     STATUS_GOOD,
     STATUS_INITIALIZING,
     STATUS_LOW,
     STORAGE_VERSION,
+    SUMMARY_HOUR,
     TICK_MINUTES,
+    VACATION_HOURS,
 )
 from .forecast import DAY, Forecast, compute
 
@@ -72,30 +98,75 @@ _LOGGER = logging.getLogger(__name__)
 
 MESSAGES: dict[str, dict[str, str]] = {
     "en": {
-        "low": "🧂⚠️ Salt is running low: {level:.0f}% left (threshold {threshold:.0f}%).{eta}",
+        "low": "🧂⚠️ Salt is running low: {level:.0f}% left (threshold {threshold:.0f}%).{eta}{bags}",
         "low_eta": "\nEmpty in about {days:.0f} days at the current usage.",
+        "bags": "\nRoom for {bags} bag(s) of {bag:g} kg.",
         "reminder": "🧂⏰ Salt is still low: {level:.0f}% for {days:.0f} days now. Time to refill.",
         "empty": "🧂🚨 The salt tank is (almost) empty: {level:.0f}%. Refill it now, the softener stops softening without salt.",
-        "forecast": "🧂📅 Salt will be low in about {days:.0f} days (around {date}). Now {level:.0f}%, usage {rate:.1f}% per day.",
-        "refill": "🧂✅ Salt refilled: from {before:.0f}% to {after:.0f}%.{interval}",
+        "forecast": "🧂📅 Salt will be low in about {days:.0f} days (around {date}). Now {level:.0f}%, usage {rate:.1f}% per day.{bags}",
+        "refill": "🧂✅ Salt refilled: from {before:.0f}% to {after:.0f}%.{kg}{interval}",
+        "refill_kg": " That is about {kg:.0f} kg.",
         "refill_interval": "\nThe previous fill lasted {days:.0f} days.",
+        "bridge": "🧂🧱 Possible salt bridge: {liters:.0f} L of water used while the salt level stayed at {level:.0f}%. Check whether the salt has caked together or whether the softener still regenerates.",
         "health_bad": "📡⚠️ Salt level sensor ({entity}) has been unreachable for {minutes} minutes. The salt level is not being monitored.",
         "health_ok": "✅ Salt level sensor is reachable again.",
+        "summary": "🧂📊 Salt in {month}: {used:.0f}% used{used_kg}, {refills} refill(s). Now {level:.0f}%.{forecast}",
+        "summary_kg": " (about {kg:.0f} kg)",
+        "summary_forecast": " Refill in about {days:.0f} days.",
         "test": "🧂 Test notification from {name}.",
+        "action_refilled": "Refilled",
+        "todo_item": "Buy softener salt",
+        "detail_measured": "Based on {days} days of data",
+        "detail_previous_cycle": "Based on the previous refill cycle",
+        "detail_learning": "{days} of {needed} days collected",
+        "detail_insufficient": "Not enough salt usage yet",
+        "detail_inconsistent": "Readings are too inconsistent",
+        "detail_low": "Low threshold reached",
+        "detail_confirming": "Checking a possible refill",
+        "detail_waiting": "Waiting for the first reading",
+        "detail_invalid": "Waiting for valid readings",
+        "detail_paused": "Paused while nobody is home",
     },
     "nl": {
-        "low": "🧂⚠️ Het zout raakt op: nog {level:.0f}% (drempel {threshold:.0f}%).{eta}",
+        "low": "🧂⚠️ Het zout raakt op: nog {level:.0f}% (drempel {threshold:.0f}%).{eta}{bags}",
         "low_eta": "\nBij dit verbruik leeg over ongeveer {days:.0f} dagen.",
+        "bags": "\nEr passen {bags} zak(ken) van {bag:g} kg in.",
         "reminder": "🧂⏰ Het zout is nog steeds bijna op: al {days:.0f} dagen {level:.0f}%. Tijd om bij te vullen.",
         "empty": "🧂🚨 De zoutbak is (bijna) leeg: {level:.0f}%. Vul nu bij, zonder zout onthardt de ontharder niet meer.",
-        "forecast": "🧂📅 Over ongeveer {days:.0f} dagen is het zout bijna op (rond {date}). Nu {level:.0f}%, verbruik {rate:.1f}% per dag.",
-        "refill": "🧂✅ Zout bijgevuld: van {before:.0f}% naar {after:.0f}%.{interval}",
+        "forecast": "🧂📅 Over ongeveer {days:.0f} dagen is het zout bijna op (rond {date}). Nu {level:.0f}%, verbruik {rate:.1f}% per dag.{bags}",
+        "refill": "🧂✅ Zout bijgevuld: van {before:.0f}% naar {after:.0f}%.{kg}{interval}",
+        "refill_kg": " Dat is ongeveer {kg:.0f} kg.",
         "refill_interval": "\nDe vorige vulling ging {days:.0f} dagen mee.",
+        "bridge": "🧂🧱 Mogelijk een zoutbrug: {liters:.0f} L water verbruikt terwijl het zoutniveau op {level:.0f}% bleef staan. Controleer of het zout is samengeklonterd en of de ontharder nog regenereert.",
         "health_bad": "📡⚠️ Zoutniveausensor ({entity}) is al {minutes} minuten niet bereikbaar. Het zoutniveau wordt niet bewaakt.",
         "health_ok": "✅ Zoutniveausensor is weer bereikbaar.",
+        "summary": "🧂📊 Zout in {month}: {used:.0f}% verbruikt{used_kg}, {refills} keer bijgevuld. Nu {level:.0f}%.{forecast}",
+        "summary_kg": " (ongeveer {kg:.0f} kg)",
+        "summary_forecast": " Bijvullen over ongeveer {days:.0f} dagen.",
         "test": "🧂 Testmelding van {name}.",
+        "action_refilled": "Bijgevuld",
+        "todo_item": "Zout kopen voor de waterontharder",
+        "detail_measured": "Gebaseerd op {days} dagen data",
+        "detail_previous_cycle": "Gebaseerd op de vorige vulling",
+        "detail_learning": "{days} van {needed} dagen verzameld",
+        "detail_insufficient": "Nog te weinig zoutverbruik",
+        "detail_inconsistent": "Metingen zijn te wisselend",
+        "detail_low": "Drempel bereikt",
+        "detail_confirming": "Mogelijke bijvulling wordt gecontroleerd",
+        "detail_waiting": "Wachten op de eerste meting",
+        "detail_invalid": "Wachten op geldige metingen",
+        "detail_paused": "Gepauzeerd zolang er niemand thuis is",
     },
 }
+
+MONTHS = {
+    "en": ["January", "February", "March", "April", "May", "June", "July", "August",
+           "September", "October", "November", "December"],
+    "nl": ["januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus",
+           "september", "oktober", "november", "december"],
+}
+
+_SPLIT = re.compile(r"[\s|=>]+")
 
 
 def _iso(value: datetime | None) -> str | None:
@@ -104,6 +175,16 @@ def _iso(value: datetime | None) -> str | None:
 
 def _dt(value: str | None) -> datetime | None:
     return dt_util.parse_datetime(value) if value else None
+
+
+def _number(state: State | None) -> float | None:
+    if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN, ""):
+        return None
+    try:
+        value = float(state.state)
+    except (TypeError, ValueError):
+        return None
+    return None if value != value else value  # NaN
 
 
 class SaltMonitor:
@@ -121,11 +202,10 @@ class SaltMonitor:
         # Live values
         self._raw: deque[float] = deque(maxlen=max(1, int(self._num(CONF_SMOOTHING))))
         self.source_ok: bool = False
-        self.bad_since: datetime | None = None
         self.refill_pending: bool = False
-        self.candidate: dict[str, Any] | None = None
         self._last_reading: datetime | None = None
         self._computed: Forecast = Forecast(status=FORECAST_WAITING)
+        self.water: float | None = None  # litres
 
         # Persisted values
         self.level: float | None = None
@@ -133,27 +213,69 @@ class SaltMonitor:
         self.samples: list[list[float]] = []
         self.refills: list[dict[str, Any]] = []
         self.previous_rate: float | None = None
+        self.candidate: dict[str, Any] | None = None
+        self.bad_since: datetime | None = None
         self.low_notified: bool = False
         self.low_notified_at: datetime | None = None
         self.low_since: datetime | None = None
         self.empty_notified: bool = False
         self.forecast_notified: bool = False
         self.health_notified: bool = False
+        self.todo_added: bool = False
+        # Vacation: the forecast clock stops while nobody is home
+        self.away_since: datetime | None = None
+        self.paused_total: float = 0.0
+        # Salt bridge: water used since the level last dropped
+        self.level_ref: float | None = None
+        self.water_ref: float | None = None
+        self.bridge_notified: bool = False
+        self.cycle_level_start: float | None = None
+        self.cycle_water_start: float | None = None
+        # Monthly summary
+        self.month: dict[str, Any] = {}
+        self.last_summary: str | None = None
 
     # ------------------------------------------------------------------ config
     def opt(self, key: str) -> Any:
         return {**DEFAULTS, **self.entry.data, **self.entry.options}.get(key)
 
     def _num(self, key: str) -> float:
-        return float(self.opt(key))
+        return float(self.opt(key) or 0)
+
+    def _entity(self, key: str) -> str | None:
+        return self.opt(key) or None
 
     @property
     def level_entity(self) -> str:
         return self.entry.data[CONF_LEVEL_ENTITY]
 
     @property
+    def water_entity(self) -> str | None:
+        return self._entity(CONF_WATER_ENTITY)
+
+    @property
+    def presence_entity(self) -> str | None:
+        return self._entity(CONF_PRESENCE_ENTITY)
+
+    @property
+    def capacity_kg(self) -> float:
+        return self._num(CONF_CAPACITY_KG)
+
+    @property
+    def bag_kg(self) -> float:
+        return self._num(CONF_BAG_KG)
+
+    @property
+    def bag_price(self) -> float:
+        return self._num(CONF_BAG_PRICE)
+
+    @property
     def language(self) -> str:
         return "nl" if (self.hass.config.language or "").startswith("nl") else "en"
+
+    @property
+    def mobile_action(self) -> str:
+        return f"{MOBILE_ACTION_PREFIX}{self.entry.entry_id}"
 
     # ------------------------------------------------------------- listeners
     @callback
@@ -179,16 +301,28 @@ class SaltMonitor:
         self.samples = stored.get("samples", [])
         self.refills = stored.get("refills", [])
         self.previous_rate = stored.get("previous_rate")
+        self.candidate = stored.get("candidate")
+        self.bad_since = _dt(stored.get("bad_since"))
         self.low_notified = bool(stored.get("low_notified", False))
         self.low_notified_at = _dt(stored.get("low_notified_at"))
         self.low_since = _dt(stored.get("low_since"))
-        self.candidate = stored.get("candidate")
         self.empty_notified = bool(stored.get("empty_notified", False))
         self.forecast_notified = bool(stored.get("forecast_notified", False))
         self.health_notified = bool(stored.get("health_notified", False))
-        self.bad_since = _dt(stored.get("bad_since"))
+        self.todo_added = bool(stored.get("todo_added", False))
+        self.away_since = _dt(stored.get("away_since"))
+        self.paused_total = float(stored.get("paused_total", 0.0))
+        self.level_ref = stored.get("level_ref")
+        self.water_ref = stored.get("water_ref")
+        self.bridge_notified = bool(stored.get("bridge_notified", False))
+        self.cycle_level_start = stored.get("cycle_level_start")
+        self.cycle_water_start = stored.get("cycle_water_start")
+        self.month = stored.get("month") or {}
+        self.last_summary = stored.get("last_summary")
 
         now = dt_util.utcnow()
+        self._read_water()
+        self._update_presence(now)
         self._process_state(self.hass.states.get(self.level_entity), now)
 
         self._unsubs.append(
@@ -203,10 +337,23 @@ class SaltMonitor:
                 self.hass, [self.level_entity], self._handle_source_report
             )
         )
+        extra = [e for e in (self.water_entity, self.presence_entity) if e]
+        if extra:
+            self._unsubs.append(
+                async_track_state_change_event(self.hass, extra, self._handle_extra_event)
+            )
         self._unsubs.append(
             async_track_time_interval(
                 self.hass, self._handle_tick, timedelta(minutes=TICK_MINUTES)
             )
+        )
+        self._unsubs.append(
+            async_track_time_change(
+                self.hass, self._handle_summary_time, hour=SUMMARY_HOUR, minute=0, second=0
+            )
+        )
+        self._unsubs.append(
+            self.hass.bus.async_listen(EVENT_MOBILE_ACTION, self._handle_mobile_action)
         )
 
     async def async_stop(self) -> None:
@@ -222,14 +369,24 @@ class SaltMonitor:
             "samples": self.samples,
             "refills": self.refills[-MAX_REFILLS_KEPT:],
             "previous_rate": self.previous_rate,
+            "candidate": self.candidate,
+            "bad_since": _iso(self.bad_since),
             "low_notified": self.low_notified,
             "low_notified_at": _iso(self.low_notified_at),
             "low_since": _iso(self.low_since),
-            "candidate": self.candidate,
             "empty_notified": self.empty_notified,
             "forecast_notified": self.forecast_notified,
             "health_notified": self.health_notified,
-            "bad_since": _iso(self.bad_since),
+            "todo_added": self.todo_added,
+            "away_since": _iso(self.away_since),
+            "paused_total": self.paused_total,
+            "level_ref": self.level_ref,
+            "water_ref": self.water_ref,
+            "bridge_notified": self.bridge_notified,
+            "cycle_level_start": self.cycle_level_start,
+            "cycle_water_start": self.cycle_water_start,
+            "month": self.month,
+            "last_summary": self.last_summary,
         }
 
     @callback
@@ -248,8 +405,16 @@ class SaltMonitor:
         self._notify_listeners()
 
     @callback
+    def _handle_extra_event(self, event: Event[EventStateChangedData]) -> None:
+        now = dt_util.utcnow()
+        self._read_water()
+        self._update_presence(now)
+        self._evaluate(now)
+        self._notify_listeners()
+
+    @callback
     def _process_state(self, state: State | None, now: datetime) -> None:
-        value = self._parse(state)
+        value = _number(state)
         if value is None:
             if self.source_ok or self.bad_since is None:
                 self.bad_since = now
@@ -257,6 +422,7 @@ class SaltMonitor:
             self._evaluate(now)
             return
 
+        value = min(100.0, max(0.0, value))
         self.source_ok = True
         self.bad_since = None
         self._last_reading = now
@@ -265,22 +431,16 @@ class SaltMonitor:
 
         if not self._check_refill(now, stable, value):
             self.level = stable
-            if self.candidate is None:
-                # A possible refill stays out of the trend until it is confirmed.
+            if self.candidate is None and not self.on_vacation(now):
+                # A possible refill and a vacation stay out of the trend.
                 self._add_sample(now)
+        self._track_drop()
+        self._track_month(now)
         self._evaluate(now)
 
-    @staticmethod
-    def _parse(state: State | None) -> float | None:
-        if state is None or state.state in (STATE_UNAVAILABLE, STATE_UNKNOWN, ""):
-            return None
-        try:
-            value = float(state.state)
-        except (TypeError, ValueError):
-            return None
-        if value != value:  # NaN
-            return None
-        return min(100.0, max(0.0, value))
+    def _active_ts(self, now: datetime) -> float:
+        """Clock for the trend: real time minus the time spent on vacation."""
+        return now.timestamp() - self.paused_total
 
     def _reference(self) -> float | None:
         """Level before a possible refill: the lowest sample of the last day.
@@ -335,7 +495,7 @@ class SaltMonitor:
     def _add_sample(self, now: datetime) -> None:
         if self.level is None:
             return
-        ts = now.timestamp()
+        ts = self._active_ts(now)
         if self.samples and int(self.samples[-1][0] // 3600) == int(ts // 3600):
             return
         self.samples.append([ts, round(self.level, 2)])
@@ -354,33 +514,47 @@ class SaltMonitor:
             self.previous_rate = round(learned, 4)
         previous = self.last_refill
         lasted = (now - previous).total_seconds() / DAY if previous else None
+        added = max(0.0, after - before)
 
-        self.refills.append(
-            {
-                "time": now.isoformat(),
-                "before": round(before, 1),
-                "after": round(after, 1),
-                "added": round(after - before, 1),
-                "lasted_days": round(lasted, 1) if lasted is not None else None,
-                "manual": manual,
-            }
-        )
+        record: dict[str, Any] = {
+            "time": now.isoformat(),
+            "before": round(before, 1),
+            "after": round(after, 1),
+            "added": round(added, 1),
+            "lasted_days": round(lasted, 1) if lasted is not None else None,
+            "manual": manual,
+        }
+        if self.capacity_kg > 0:
+            record["added_kg"] = round(added / 100 * self.capacity_kg, 1)
+        self.refills.append(record)
         self.refills = self.refills[-MAX_REFILLS_KEPT:]
+
+        self._month(now)
+        self.month["added"] = round(self.month.get("added", 0.0) + added, 2)
+        self.month["refills"] = int(self.month.get("refills", 0)) + 1
+
         self.level = after
         self.candidate = None
         self.refill_pending = False
-        self.samples = [[now.timestamp(), round(after, 2)]]
+        self.samples = [[self._active_ts(now), round(after, 2)]]
         self.low_notified = False
         self.low_notified_at = None
         self.low_since = None
         self.empty_notified = False
         self.forecast_notified = False
+        self.todo_added = False
+        self.level_ref = after
+        self.water_ref = self.water
+        self.bridge_notified = False
+        self.cycle_level_start = after
+        self.cycle_water_start = self.water
         self._schedule_save()
 
         self._fire("refill", before=round(before, 1), after=round(after, 1), manual=manual)
         if self.opt(CONF_NOTIFY_REFILL):
+            kg = self._msg("refill_kg", kg=record["added_kg"]) if record.get("added_kg") else ""
             interval = self._msg("refill_interval", days=lasted) if lasted and lasted >= 1 else ""
-            self._send(self._msg("refill", before=before, after=after, interval=interval))
+            self._send(self._msg("refill", before=before, after=after, kg=kg, interval=interval))
 
     @property
     def last_refill(self) -> datetime | None:
@@ -397,6 +571,130 @@ class SaltMonitor:
     def average_refill_interval(self) -> float | None:
         values = [r["lasted_days"] for r in self.refills if r.get("lasted_days")]
         return sum(values) / len(values) if values else None
+
+    # ------------------------------------------------------------------ water
+    def _read_water(self) -> None:
+        entity = self.water_entity
+        if not entity:
+            self.water = None
+            return
+        state = self.hass.states.get(entity)
+        value = _number(state)
+        if value is None:
+            return
+        unit = (state.attributes.get("unit_of_measurement") or "").lower() if state else ""
+        litres = value if unit in ("l", "liter", "litre") else value * 1000.0
+        if self.water_ref is not None and litres < self.water_ref:
+            # Meter was replaced or reset
+            self.water_ref = litres
+            self.cycle_water_start = litres
+        self.water = litres
+        if self.water_ref is None:
+            self.water_ref = litres
+        if self.cycle_water_start is None:
+            self.cycle_water_start = litres
+            self.cycle_level_start = self.level
+
+    def _track_drop(self) -> None:
+        """Remember when the level last really went down."""
+        if self.level is None:
+            return
+        if self.level_ref is None:
+            self.level_ref = self.level
+        if self.cycle_level_start is None:
+            self.cycle_level_start = self.level
+        if self.level <= self.level_ref - DROP_STEP:
+            self.level_ref = self.level
+            self.water_ref = self.water
+            if self.bridge_notified:
+                self.bridge_notified = False
+            self._schedule_save()
+
+    @property
+    def water_since_drop(self) -> float | None:
+        if self.water is None or self.water_ref is None:
+            return None
+        return max(0.0, self.water - self.water_ref)
+
+    @property
+    def salt_bridge(self) -> bool:
+        limit = self._num(CONF_BRIDGE_LITERS)
+        used = self.water_since_drop
+        return bool(limit > 0 and used is not None and used >= limit and self.current_level)
+
+    @property
+    def usage_per_m3(self) -> float | None:
+        """Salt used per m3 of water in this cycle; % or kg when a capacity is set."""
+        if (
+            self.water is None
+            or self.cycle_water_start is None
+            or self.cycle_level_start is None
+            or self.level is None
+        ):
+            return None
+        litres = self.water - self.cycle_water_start
+        if litres < MIN_CYCLE_LITERS:
+            return None
+        points = max(0.0, self.cycle_level_start - self.level)
+        per_m3 = points / (litres / 1000.0)
+        return per_m3 / 100 * self.capacity_kg if self.capacity_kg > 0 else per_m3
+
+    # --------------------------------------------------------------- presence
+    def _is_away(self) -> bool:
+        entity = self.presence_entity
+        if not entity:
+            return False
+        state = self.hass.states.get(entity)
+        return state is not None and state.state.lower() in AWAY_STATES
+
+    def _update_presence(self, now: datetime) -> None:
+        if self._is_away():
+            if self.away_since is None:
+                self.away_since = now
+                self._schedule_save()
+            return
+        if self.away_since is not None:
+            start = self.away_since + timedelta(hours=VACATION_HOURS)
+            if now > start:
+                self.paused_total += (now - start).total_seconds()
+            self.away_since = None
+            self._schedule_save()
+
+    def on_vacation(self, now: datetime | None = None) -> bool:
+        if self.away_since is None:
+            return False
+        now = now or dt_util.utcnow()
+        return now - self.away_since >= timedelta(hours=VACATION_HOURS)
+
+    # ------------------------------------------------------------- kilograms
+    @property
+    def remaining_kg(self) -> float | None:
+        level = self.current_level
+        if self.capacity_kg <= 0 or level is None:
+            return None
+        return level / 100 * self.capacity_kg
+
+    @property
+    def bags_needed(self) -> int | None:
+        """Whole bags that fit in the tank right now."""
+        level = self.current_level
+        if self.capacity_kg <= 0 or self.bag_kg <= 0 or level is None:
+            return None
+        return int((100 - level) / 100 * self.capacity_kg // self.bag_kg)
+
+    @property
+    def kg_per_month(self) -> float | None:
+        rate = self.forecast.rate
+        if self.capacity_kg <= 0 or not rate:
+            return None
+        return rate / 100 * self.capacity_kg * 30.4
+
+    @property
+    def yearly_cost(self) -> float | None:
+        monthly = self.kg_per_month
+        if monthly is None or self.bag_kg <= 0 or self.bag_price <= 0:
+            return None
+        return monthly * 12 / self.bag_kg * self.bag_price
 
     # ---------------------------------------------------------------- derived
     def faulted(self, now: datetime | None = None) -> bool:
@@ -421,20 +719,48 @@ class SaltMonitor:
             return STATUS_FAULT
         if self.level is None:
             return STATUS_INITIALIZING
-        return STATUS_LOW if self.low else STATUS_GOOD
+        if self.low:
+            return STATUS_LOW
+        return STATUS_BRIDGE if self.salt_bridge else STATUS_GOOD
 
     @property
     def forecast(self) -> Forecast:
         if self.faulted():
-            return Forecast(status=FORECAST_WAITING, details=DETAIL_INVALID)
+            return Forecast(status=FORECAST_WAITING, detail=DETAIL_INVALID)
         if self.refill_pending:
-            return Forecast(status=FORECAST_CONFIRMING, details=DETAIL_CONFIRMING)
+            return Forecast(status=FORECAST_CONFIRMING, detail=DETAIL_CONFIRMING)
         return self._computed
+
+    @property
+    def forecast_status(self) -> str:
+        fc = self.forecast
+        if fc.status == FORECAST_AVAILABLE and self.on_vacation():
+            return FORECAST_PAUSED
+        return fc.status
+
+    @property
+    def forecast_detail(self) -> str | None:
+        if self.forecast_status == FORECAST_PAUSED:
+            return DETAIL_PAUSED
+        return self.forecast.detail
+
+    @property
+    def forecast_text(self) -> str | None:
+        """The detail as a sentence in the language of Home Assistant."""
+        detail = self.forecast_detail
+        if detail is None:
+            return None
+        fc = self.forecast
+        return self._msg(
+            f"detail_{detail}",
+            days=min(fc.days_collected, fc.days_needed) if detail == DETAIL_LEARNING else fc.days_collected,
+            needed=fc.days_needed,
+        )
 
     @property
     def expected_low_date(self) -> date | None:
         days = self.forecast.days_low
-        if days is None:
+        if days is None or self.on_vacation():
             return None
         return dt_util.as_local(dt_util.utcnow() + timedelta(days=days)).date()
 
@@ -455,6 +781,7 @@ class SaltMonitor:
             return
         fc = self._computed
         empty_level = self._num(CONF_EMPTY_LEVEL)
+        vacation = self.on_vacation(now)
 
         if level <= self.threshold:
             remind = self._num(CONF_REMIND_DAYS)
@@ -464,13 +791,22 @@ class SaltMonitor:
                 self.low_since = now
                 self._schedule_save()
                 self._fire("low", level=round(level, 1), threshold=self.threshold)
+                self._add_todo()
                 if self.opt(CONF_NOTIFY_LOW):
                     eta = self._msg("low_eta", days=fc.days_empty) if fc.days_empty else ""
                     self._send(
-                        self._msg("low", level=level, threshold=self.threshold, eta=eta)
+                        self._msg(
+                            "low",
+                            level=level,
+                            threshold=self.threshold,
+                            eta=eta,
+                            bags=self._bags_text(),
+                        ),
+                        refill_action=True,
                     )
             elif (
                 remind > 0
+                and not vacation
                 and self.low_notified_at is not None
                 and now - self.low_notified_at >= timedelta(days=remind)
             ):
@@ -484,7 +820,8 @@ class SaltMonitor:
                             "reminder",
                             level=level,
                             days=(now - low_since).total_seconds() / DAY,
-                        )
+                        ),
+                        refill_action=True,
                     )
         elif self.low_notified and level > self.threshold + HYSTERESIS:
             self.low_notified = False
@@ -498,7 +835,7 @@ class SaltMonitor:
                 self._schedule_save()
                 self._fire("empty", level=round(level, 1))
                 if self.opt(CONF_NOTIFY_EMPTY):
-                    self._send(self._msg("empty", level=level))
+                    self._send(self._msg("empty", level=level), refill_action=True)
         elif self.empty_notified and level > empty_level + HYSTERESIS:
             self.empty_notified = False
             self._schedule_save()
@@ -506,6 +843,7 @@ class SaltMonitor:
         if (
             not self.forecast_notified
             and not self.refill_pending
+            and not vacation
             and fc.status == FORECAST_AVAILABLE
             and fc.days_low is not None
             and fc.days_low <= self._num(CONF_WARN_DAYS)
@@ -513,6 +851,7 @@ class SaltMonitor:
             self.forecast_notified = True
             self._schedule_save()
             self._fire("forecast", days=round(fc.days_low, 1), level=round(level, 1))
+            self._add_todo()
             if self.opt(CONF_NOTIFY_FORECAST):
                 when = self.expected_low_date
                 self._send(
@@ -522,8 +861,20 @@ class SaltMonitor:
                         date=when.strftime("%d-%m") if when else "?",
                         level=level,
                         rate=fc.rate or 0,
+                        bags=self._bags_text(),
                     )
                 )
+
+        if self.salt_bridge and not vacation and not self.bridge_notified:
+            self.bridge_notified = True
+            self._schedule_save()
+            self._fire("salt_bridge", litres=round(self.water_since_drop or 0), level=round(level, 1))
+            if self.opt(CONF_NOTIFY_BRIDGE):
+                self._send(self._msg("bridge", liters=self.water_since_drop or 0, level=level))
+
+    def _bags_text(self) -> str:
+        bags = self.bags_needed
+        return self._msg("bags", bags=bags, bag=self.bag_kg) if bags else ""
 
     def _health_check(self, now: datetime) -> None:
         if self.faulted(now) and not self.health_notified:
@@ -548,6 +899,8 @@ class SaltMonitor:
     @callback
     def _handle_tick(self, now: datetime) -> None:
         now = dt_util.utcnow()
+        self._read_water()
+        self._update_presence(now)
         quiet = self._last_reading is None or now - self._last_reading >= timedelta(
             minutes=TICK_MINUTES
         )
@@ -558,6 +911,67 @@ class SaltMonitor:
             self._evaluate(now)
         self._notify_listeners()
 
+    # ---------------------------------------------------------------- monthly
+    def _month(self, now: datetime) -> None:
+        """Make sure the bookkeeping for the current month exists."""
+        key = dt_util.as_local(now).strftime("%Y-%m")
+        if self.month.get("key") != key:
+            self.month = {
+                "key": key,
+                "start_level": self.level,
+                "added": 0.0,
+                "refills": 0,
+                "previous": self._month_result() if self.month.get("key") else None,
+            }
+            self._schedule_save()
+        elif self.month.get("start_level") is None and self.level is not None:
+            self.month["start_level"] = self.level
+
+    def _month_result(self) -> dict[str, Any] | None:
+        start = self.month.get("start_level")
+        if start is None or self.level is None:
+            return None
+        used = max(0.0, start + self.month.get("added", 0.0) - self.level)
+        return {
+            "key": self.month["key"],
+            "used": round(used, 1),
+            "refills": int(self.month.get("refills", 0)),
+        }
+
+    def _track_month(self, now: datetime) -> None:
+        self._month(now)
+
+    @callback
+    def _handle_summary_time(self, now: datetime) -> None:
+        local = dt_util.as_local(dt_util.utcnow())
+        self._month(dt_util.utcnow())
+        previous = self.month.get("previous")
+        if local.day != 1 or not previous or self.last_summary == previous["key"]:
+            return
+        self.last_summary = previous["key"]
+        self._schedule_save()
+        self._fire("monthly_summary", **previous)
+        if not self.opt(CONF_NOTIFY_MONTHLY) or self.level is None:
+            return
+        month_index = int(previous["key"][5:7]) - 1
+        used_kg = (
+            self._msg("summary_kg", kg=previous["used"] / 100 * self.capacity_kg)
+            if self.capacity_kg > 0
+            else ""
+        )
+        days = self.forecast.days_low
+        self._send(
+            self._msg(
+                "summary",
+                month=MONTHS[self.language][month_index],
+                used=previous["used"],
+                used_kg=used_kg,
+                refills=previous["refills"],
+                level=self.level,
+                forecast=self._msg("summary_forecast", days=days) if days else "",
+            )
+        )
+
     # ---------------------------------------------------------- notifications
     def _msg(self, key: str, **data: Any) -> str:
         return MESSAGES[self.language][key].format(**data)
@@ -567,60 +981,107 @@ class SaltMonitor:
             EVENT_ALERT, {"type": kind, "entry_id": self.entry.entry_id, **data}
         )
 
-    def _send(self, message: str) -> None:
-        self.hass.async_create_task(self._async_send(message))
+    def _send(self, message: str, refill_action: bool = False) -> None:
+        self.hass.async_create_task(self._async_send(message, refill_action))
 
-    async def _async_send(self, message: str) -> None:
-        for action_key, target_key in (
-            (CONF_NOTIFY_ACTION, CONF_NOTIFY_TARGET),
-            (CONF_NOTIFY_ACTION_2, CONF_NOTIFY_TARGET_2),
-        ):
-            action = (self.opt(action_key) or "").strip()
-            target = (self.opt(target_key) or "").strip()
-            if not action or "." not in action:
+    def _add_todo(self) -> None:
+        entity = self._entity(CONF_TODO_ENTITY)
+        if not entity or self.todo_added:
+            return
+        self.todo_added = True
+        self._schedule_save()
+        item = (self.opt(CONF_TODO_ITEM) or "").strip() or self._msg("todo_item")
+        self.hass.async_create_task(self._async_call("todo", "add_item", {"item": item}, entity))
+
+    async def _async_call(
+        self, domain: str, service: str, data: dict[str, Any], entity_id: str | None = None
+    ) -> None:
+        try:
+            await self.hass.services.async_call(
+                domain,
+                service,
+                data,
+                target={"entity_id": entity_id} if entity_id else None,
+                blocking=False,
+            )
+        except Exception:  # noqa: BLE001
+            _LOGGER.exception("Calling %s.%s failed", domain, service)
+
+    async def _async_send(self, message: str, refill_action: bool = False) -> None:
+        """Send to every configured target.
+
+        A target is a notify entity, a notify action such as
+        notify.mobile_app_phone, or another action followed by its target:
+        "whatsapp.send_message 1203...@g.us".
+        """
+        for item in self.opt(CONF_NOTIFY_TARGETS) or []:
+            parts = _SPLIT.split(str(item).strip(), maxsplit=1)
+            action = parts[0]
+            target = parts[1].strip() if len(parts) > 1 else ""
+            if "." not in action:
                 continue
             domain, service = action.split(".", 1)
+
+            is_entity = (
+                domain == "notify"
+                and not target
+                and self.hass.states.get(action) is not None
+                and not self.hass.services.has_service("notify", service)
+            )
+            if is_entity:
+                await self._async_call(
+                    "notify", "send_message", {"message": message, "title": self.entry.title}, action
+                )
+                continue
+
             data: dict[str, Any] = {"message": message}
-            service_target: dict[str, Any] | None = None
             if domain == "notify":
                 data["title"] = self.entry.title
+                if refill_action and service.startswith("mobile_app_"):
+                    data["data"] = {
+                        "actions": [
+                            {"action": self.mobile_action, "title": self._msg("action_refilled")}
+                        ]
+                    }
             if target:
-                if action == "notify.send_message":
-                    service_target = {"entity_id": target}
+                if domain == "telegram_bot" and target.lstrip("-").isdigit():
+                    data["target"] = [int(target)]
                 else:
                     data["target"] = target
-            try:
-                await self.hass.services.async_call(
-                    domain, service, data, target=service_target, blocking=False
-                )
-            except Exception:  # noqa: BLE001
-                _LOGGER.exception("Sending notification via %s failed", action)
+            await self._async_call(domain, service, data)
+
+    @callback
+    def _handle_mobile_action(self, event: Event) -> None:
+        if event.data.get("action") == self.mobile_action:
+            self.hass.async_create_task(self.async_mark_refilled())
 
     # ----------------------------------------------------------------- actions
     async def async_send_test(self) -> None:
-        await self._async_send(self._msg("test", name=self.entry.title))
+        await self._async_send(self._msg("test", name=self.entry.title), refill_action=True)
 
     async def async_mark_refilled(self) -> None:
         """Manual refill, for top-ups too small to be detected automatically."""
         if self.level is None:
             return
+        now = dt_util.utcnow()
         before = self._reference()
         self._register_refill(
-            dt_util.utcnow(),
-            before=self.level if before is None else before,
+            now,
+            before=self.level if before is None else min(before, self.level),
             after=self.level,
             manual=True,
         )
-        self._evaluate(dt_util.utcnow())
+        self._evaluate(now)
         self._notify_listeners()
 
     async def async_reset_forecast(self) -> None:
         """Forget the learned usage and start learning again."""
+        now = dt_util.utcnow()
         self.previous_rate = None
         self.samples = []
         self.forecast_notified = False
-        self._add_sample(dt_util.utcnow())
-        self._evaluate(dt_util.utcnow())
+        self._add_sample(now)
+        self._evaluate(now)
         self._schedule_save()
         self._notify_listeners()
 

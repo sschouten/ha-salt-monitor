@@ -3,23 +3,19 @@
     "step": {
       "user": {
         "title": "Salt Monitor",
-        "description": "Kies de sensor die het zoutniveau van je waterontharder als percentage (0 tot 100) geeft. Salt Monitor leert het verbruik en voorspelt wanneer je moet bijvullen.",
+        "description": "Kies de sensor die het zoutniveau van je waterontharder als percentage (0 tot 100) geeft. Salt Monitor leert het verbruik en voorspelt wanneer je moet bijvullen. Al het andere is optioneel en stel je later in via Configureren.",
         "data": {
           "name": "Naam",
           "level_entity": "Zoutniveausensor (%)",
-          "notify_action": "Meldingsactie",
-          "notify_target": "Meldingsdoel",
-          "notify_action_2": "Tweede meldingsactie (optioneel)",
-          "notify_target_2": "Tweede meldingsdoel"
+          "notify_targets": "Meldingen sturen naar"
         },
         "data_description": {
-          "notify_action": "Kies een actie uit de lijst of typ er zelf een, bijv. whatsapp.send_message of notify.mobile_app_telefoon.",
-          "notify_target": "Typ een WhatsApp-groeps-id, of kies een notify-entiteit bij notify.send_message. Leeg laten bij notify.mobile_app_*."
+          "notify_targets": "Kies er één of meer. Voor een andere actie typ je de actie gevolgd door het doel, bijvoorbeeld: whatsapp.send_message 1203630000000@g.us"
         }
       }
     },
     "error": {
-      "invalid_action": "Gebruik het formaat domein.actie, bijv. whatsapp.send_message"
+      "invalid_target": "Elke regel moet beginnen met domein.actie, bijv. notify.mobile_app_telefoon"
     },
     "abort": {
       "already_configured": "Deze zoutniveausensor wordt al bewaakt"
@@ -33,55 +29,70 @@
           "notifications": {
             "name": "Meldingen",
             "data": {
-              "notify_action": "Meldingsactie",
-              "notify_target": "Meldingsdoel",
-              "notify_action_2": "Tweede meldingsactie (optioneel)",
-              "notify_target_2": "Tweede meldingsdoel",
-              "notify_forecast": "Vooraf melden dat het zout bijna op raakt",
+              "notify_targets": "Meldingen sturen naar",
+              "notify_forecast": "Vooraf waarschuwen dat het zout bijna op raakt",
               "notify_low": "Melden als het zout bijna op is",
+              "remind_days": "Opnieuw herinneren zolang het zout bijna op is, elke",
               "notify_empty": "Melden als de bak (bijna) leeg is",
               "notify_refill": "Melden als bijvullen is gedetecteerd",
+              "notify_bridge": "Melden bij een mogelijke zoutbrug",
               "notify_health": "Melden als de niveausensor onbereikbaar is",
-              "remind_days": "Opnieuw herinneren zolang het zout bijna op is, elke"
+              "notify_monthly": "Maandoverzicht sturen"
             },
             "data_description": {
-              "notify_target": "Typ een WhatsApp-groeps-id, of kies een notify-entiteit bij notify.send_message. Leeg laten bij notify.mobile_app_*.",
-              "remind_days": "0 zet de herinnering uit.",
-              "notify_action": "Kies een actie uit de lijst of typ er zelf een, bijv. whatsapp.send_message of notify.mobile_app_telefoon."
+              "notify_targets": "Kies er één of meer. Voor een andere actie typ je de actie gevolgd door het doel, bijvoorbeeld: whatsapp.send_message 1203630000000@g.us",
+              "remind_days": "0 zet de herinnering uit."
             }
           },
-          "forecast": {
-            "name": "Prognose",
+          "salt": {
+            "name": "Kilo's en kosten",
             "data": {
-              "min_days": "Dagen data nodig voor een prognose",
-              "history_days": "Maximaal aantal dagen historie",
+              "capacity_kg": "Zout in een volle bak",
+              "bag_kg": "Gewicht van één zak",
+              "bag_price": "Prijs van één zak"
+            },
+            "data_description": {
+              "capacity_kg": "Aantal kilo zout tussen je lege (0 %) en volle (100 %) niveau. 0 verbergt alles in kilo's.",
+              "bag_price": "0 verbergt de kosten."
+            }
+          },
+          "extras": {
+            "name": "Watermeter, aanwezigheid en boodschappenlijst",
+            "data": {
+              "water_entity": "Watermeter",
+              "bridge_liters": "Waterverbruik zonder dat het zoutniveau zakt",
+              "presence_entity": "Wie is er thuis",
+              "todo_entity": "To-do-lijst voor de boodschappenherinnering",
+              "todo_item": "Tekst van het boodschappenitem"
+            },
+            "data_description": {
+              "water_entity": "Zet zoutbrug-detectie en zoutverbruik per m³ water aan.",
+              "bridge_liters": "Na zoveel water zonder daling van het zout krijg je een zoutbrug-waarschuwing. 0 zet dit uit.",
+              "presence_entity": "Is er langer dan een dag niemand thuis, dan pauzeert de prognose en wachten de herinneringen.",
+              "todo_entity": "Er komt één keer per vulling een item bij, bij de vooraf-waarschuwing of de bijna-op-melding."
+            }
+          },
+          "advanced": {
+            "name": "Geavanceerd",
+            "data": {
               "warn_days": "Zoveel dagen vooraf waarschuwen",
-              "empty_level": "Niveau dat als leeg telt"
-            }
-          },
-          "refill": {
-            "name": "Bijvuldetectie",
-            "data": {
+              "min_days": "Dagen data nodig voor een prognose",
+              "empty_level": "Niveau dat als leeg telt",
               "refill_jump": "Stijging die als bijvullen telt",
+              "refill_confirm": "Minuten dat een stijging moet aanhouden om als bijvullen te tellen",
               "smoothing_samples": "Aantal metingen voor afvlakking",
-              "refill_confirm": "Minuten dat een stijging moet aanhouden om als bijvullen te tellen"
+              "health_grace": "Minuten onbereikbaar voor een melding"
             },
             "data_description": {
-              "smoothing_samples": "Het niveau is de mediaan van zoveel metingen; dat haalt uitschieters weg. Gebruik 1 bij sensoren die zelden updaten.",
-              "refill_confirm": "Voorkomt dat een open deksel of een verschoven zoutoppervlak als bijvullen telt. 0 bevestigt direct."
-            }
-          },
-          "health": {
-            "name": "Sensorgezondheid",
-            "data": {
-              "health_grace": "Minuten onbereikbaar voor een melding"
+              "refill_confirm": "Voorkomt dat een open deksel of een verschoven zoutoppervlak als bijvullen telt. 0 bevestigt direct.",
+              "smoothing_samples": "Het niveau is de mediaan van zoveel metingen; dat haalt uitschieters weg. Gebruik 1 bij sensoren die zelden updaten."
             }
           }
         }
       }
     },
     "error": {
-      "invalid_action": "Gebruik het formaat domein.actie, bijv. whatsapp.send_message"
+      "invalid_target": "Elke regel moet beginnen met domein.actie, bijv. notify.mobile_app_telefoon"
     }
   },
   "entity": {
@@ -90,7 +101,14 @@
         "name": "Zoutniveau"
       },
       "status": {
-        "name": "Zoutstatus"
+        "name": "Zoutstatus",
+        "state": {
+          "good": "Goed",
+          "low": "Bijna op",
+          "salt_bridge": "Mogelijk zoutbrug",
+          "sensor_fault": "Sensorstoring",
+          "initializing": "Opstarten"
+        }
       },
       "days_until_low": {
         "name": "Dagen tot zout bijna op"
@@ -99,16 +117,33 @@
         "name": "Dagen tot leeg"
       },
       "expected_low_date": {
-        "name": "Verwachte bijvuldatum"
+        "name": "Bijvullen rond"
       },
       "usage_per_day": {
         "name": "Zoutverbruik per dag"
       },
       "forecast_status": {
-        "name": "Prognosestatus"
+        "name": "Prognose",
+        "state": {
+          "available": "Beschikbaar",
+          "learning": "Aan het leren",
+          "low": "Bijna op",
+          "insufficient_change": "Te weinig verbruik",
+          "confirming_refill": "Bijvulling controleren",
+          "waiting": "Wachten op meting",
+          "paused": "Gepauzeerd (afwezig)"
+        }
+      },
+      "forecast_confidence": {
+        "name": "Betrouwbaarheid prognose",
+        "state": {
+          "low": "Laag",
+          "medium": "Gemiddeld",
+          "high": "Hoog"
+        }
       },
       "forecast_details": {
-        "name": "Prognosedetails"
+        "name": "Toelichting prognose"
       },
       "last_refill": {
         "name": "Laatst bijgevuld"
@@ -122,8 +157,23 @@
       "samples": {
         "name": "Prognosemetingen"
       },
-      "forecast_confidence": {
-        "name": "Betrouwbaarheid prognose"
+      "remaining": {
+        "name": "Zout over"
+      },
+      "usage_per_month": {
+        "name": "Zoutverbruik per maand"
+      },
+      "bags_needed": {
+        "name": "Zakken die erbij passen"
+      },
+      "yearly_cost": {
+        "name": "Zoutkosten per jaar"
+      },
+      "water_since_level_drop": {
+        "name": "Water sinds zout zakte"
+      },
+      "usage_per_m3": {
+        "name": "Zoutverbruik per m³ water"
       }
     },
     "binary_sensor": {
@@ -132,6 +182,9 @@
       },
       "sensor_problem": {
         "name": "Probleem niveausensor"
+      },
+      "salt_bridge": {
+        "name": "Zoutbrug"
       }
     },
     "number": {
