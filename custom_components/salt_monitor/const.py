@@ -18,6 +18,7 @@ CONF_NOTIFY_EMPTY = "notify_empty"
 CONF_NOTIFY_FORECAST = "notify_forecast"
 CONF_NOTIFY_REFILL = "notify_refill"
 CONF_NOTIFY_HEALTH = "notify_health"
+CONF_REMIND_DAYS = "remind_days"
 
 # Levels
 CONF_EMPTY_LEVEL = "empty_level"
@@ -30,6 +31,7 @@ CONF_WARN_DAYS = "warn_days"
 # Refill detection
 CONF_REFILL_JUMP = "refill_jump"
 CONF_SMOOTHING = "smoothing_samples"
+CONF_REFILL_CONFIRM = "refill_confirm"
 
 # Health
 CONF_HEALTH_GRACE = "health_grace"
@@ -44,12 +46,14 @@ DEFAULTS: dict[str, object] = {
     CONF_NOTIFY_FORECAST: True,
     CONF_NOTIFY_REFILL: True,
     CONF_NOTIFY_HEALTH: True,
+    CONF_REMIND_DAYS: 3,
     CONF_EMPTY_LEVEL: 5,
     CONF_MIN_DAYS: 7,
     CONF_HISTORY_DAYS: 60,
     CONF_WARN_DAYS: 7,
     CONF_REFILL_JUMP: 10,
     CONF_SMOOTHING: 5,
+    CONF_REFILL_CONFIRM: 30,
     CONF_HEALTH_GRACE: 30,
 }
 
@@ -60,8 +64,18 @@ TICK_MINUTES = 5
 MAX_REFILLS_KEPT = 20
 # Level must climb this far above the threshold before a new low alert can fire
 HYSTERESIS = 2.0
-# Below this drop per day the forecast is reported as "not enough usage"
-MIN_RATE = 0.05
+# Below this drop per day a rate is not used for a forecast
+MIN_RATE = 0.02
+# A day counts for the trend when it has at least this many hourly samples
+MIN_SAMPLES_PER_DAY = 6
+# The fitted line must drop at least this many points before forecasting
+MIN_DECLINE = 2.0
+# Median distance (points) between daily values and the trend line
+MAX_RESIDUAL = 5.0
+# After this many days the current cycle fully outweighs earlier cycles
+BLEND_DAYS = 21.0
+# A refill candidate is dropped when the rise shrinks below this share of the jump
+REFILL_KEEP = 0.75
 
 # State strings, kept identical to the SaltWatch firmware so that
 # saltwatch-card understands them without extra mapping.
@@ -78,9 +92,17 @@ FORECAST_CONFIRMING = "Confirming Refill"
 FORECAST_WAITING = "Waiting for Measurement"
 
 DETAIL_INSUFFICIENT = "Not enough salt usage yet"
+DETAIL_INCONSISTENT = "Readings are too inconsistent"
+DETAIL_PREVIOUS = "Based on previous refill cycle"
+DETAIL_LOW = "Low threshold reached"
 DETAIL_CONFIRMING = "Checking possible refill"
 DETAIL_WAITING = "Waiting for first reading"
 DETAIL_INVALID = "Waiting for valid readings"
 
 BASIS_MEASURED = "measured"
 BASIS_PREVIOUS = "previous_cycle"
+BASIS_BLENDED = "blended"
+
+CONFIDENCE_LOW = "Low"
+CONFIDENCE_MEDIUM = "Medium"
+CONFIDENCE_HIGH = "High"

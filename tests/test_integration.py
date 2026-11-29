@@ -29,7 +29,7 @@ async def _setup(hass: HomeAssistant, level="90", options=None):
             "notify_action_2": "notify.mobile_app_phone",
             "notify_target_2": "",
         },
-        options={"smoothing_samples": 1, **(options or {})},
+        options={"smoothing_samples": 1, "refill_confirm": 0, **(options or {})},
         unique_id=LEVEL,
     )
     entry.add_to_hass(hass)
@@ -39,12 +39,12 @@ async def _setup(hass: HomeAssistant, level="90", options=None):
 
 
 async def _feed(hass, freezer: FrozenDateTimeFactory, days: float, start: float, per_day: float):
-    """Advance in 6 hour steps while the level drops."""
+    """Advance in 1 hour steps while the level drops."""
     level = start
-    steps = int(days * 4)
+    steps = int(days * 24)
     for _ in range(steps):
-        freezer.tick(timedelta(hours=6))
-        level -= per_day / 4
+        freezer.tick(timedelta(hours=1))
+        level -= per_day / 24
         hass.states.async_set(LEVEL, f"{level:.2f}", ATTRS)
         async_fire_time_changed(hass, dt_util.utcnow())
         await hass.async_block_till_done()
@@ -281,3 +281,82 @@ async def test_noisy_stepwise_usage(hass: HomeAssistant, freezer: FrozenDateTime
     assert 1.2 < usage < 1.8, usage
     expected = (true - 20) / 1.5
     assert abs(float(_state(hass, "days_until_low").state) - expected) < 6
+
+
+async def test_refill_waits_for_confirmation(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    calls = async_mock_service(hass, "whatsapp", "send_message")
+    async_mock_service(hass, "notify", "mobile_app_phone")
+    await _setup(hass, level="40", options={"refill_confirm": 30})
+
+    freezer.tick(timedelta(minutes=1))
+    hass.states.async_set(LEVEL, "95", ATTRS)
+    await hass.async_block_till_done()
+    assert _state(hass, "forecast_status").state == "Confirming Refill"
+    assert _state(hass, "forecast_details").state == "Checking possible refill"
+    assert _state(hass, "last_refill").state == "unknown"
+    assert float(_state(hass, "level").state) == 95
+    assert len(calls) == 0
+
+    for _ in range(7):
+        freezer.tick(timedelta(minutes=5))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+    assert _state(hass, "last_refill").attributes["added"] == 55
+    assert len(calls) == 1
+
+
+async def test_refill_candidate_is_dropped_when_level_falls_back(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    """An open lid makes the sensor read high for a while; that is not a refill."""
+    calls = async_mock_service(hass, "whatsapp", "send_message")
+    async_mock_service(hass, "notify", "mobile_app_phone")
+    await _setup(hass, level="40", options={"refill_confirm": 30})
+
+    freezer.tick(timedelta(minutes=1))
+    hass.states.async_set(LEVEL, "95", ATTRS)
+    await hass.async_block_till_done()
+    assert _state(hass, "forecast_status").state == "Confirming Refill"
+
+    freezer.tick(timedelta(minutes=10))
+    hass.states.async_set(LEVEL, "41", ATTRS)
+    await hass.async_block_till_done()
+    assert _state(hass, "forecast_status").state == "Learning"
+
+    for _ in range(8):
+        freezer.tick(timedelta(minutes=5))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+    assert _state(hass, "last_refill").state == "unknown"
+    assert len(calls) == 0
+
+
+async def test_low_reminder_repeats(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    calls = async_mock_service(hass, "whatsapp", "send_message")
+    async_mock_service(hass, "notify", "mobile_app_phone")
+    await _setup(hass, level="30", options={"notify_forecast": False, "remind_days": 3})
+    hass.states.async_set(LEVEL, "18", ATTRS)
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+
+    for _ in range(7 * 24):
+        freezer.tick(timedelta(hours=1))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+    assert len(calls) == 3  # first alert, then after 3 and 6 days
+    assert "6" in calls[-1].data["message"]
+
+
+async def test_second_cycle_learns_from_first(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    async_mock_service(hass, "whatsapp", "send_message")
+    async_mock_service(hass, "notify", "mobile_app_phone")
+    await _setup(hass, options={"notify_forecast": False})
+    await _feed(hass, freezer, 10, 90, 2)
+    freezer.tick(timedelta(minutes=10))
+    hass.states.async_set(LEVEL, "100", ATTRS)
+    await hass.async_block_till_done()
+    usage = _state(hass, "usage_per_day")
+    assert usage.attributes["basis"] == "previous_cycle"
+    assert abs(usage.attributes["learned_usage"] - 2) < 0.1
+    assert _state(hass, "forecast_details").state == "Based on previous refill cycle"
+    assert _state(hass, "forecast_confidence").state == "Low"

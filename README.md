@@ -10,11 +10,11 @@ It is built to pair with [saltwatch-card](https://github.com/thomasgregg/saltwat
 
 ## What it does
 
-- **Forecast.** Days until the salt is low, days until empty, expected refill date and usage per day, from a trend line through the hourly levels since the last refill.
-- **Refill detection.** A rise in the level counts as a refill, starts a new cycle and is logged with the amount added and how long the previous fill lasted. Small top-ups can be marked with a button.
-- **Quick restart after a refill.** The usage of the previous cycle is reused until the new cycle has enough data, so the forecast does not disappear for a week after every refill.
+- **Forecast.** Days until the salt is low, days until empty, expected refill date and usage per day, from a robust trend through the daily levels since the last refill. No forecast is shown until there is enough consistent evidence.
+- **Refill detection.** A rise in the level that lasts counts as a refill, starts a new cycle and is logged with the amount added and how long the previous fill lasted. A rise that falls back again (an open lid, a shifted salt surface) is ignored. Small top-ups can be marked with a button.
+- **Learns across refills.** The usage of earlier cycles is reused right after a refill and then gradually blended with the new cycle, so the forecast does not disappear for a week after every refill.
 - **Outlier filtering.** The level is the median of the last readings, so a single bad ultrasonic reading does not move the level or fake a refill.
-- **Notifications.** A warning some days ahead, low salt, empty, refill detected and level sensor unreachable. Up to two notification actions (for example WhatsApp plus the mobile app), in English or Dutch following the language of Home Assistant.
+- **Notifications.** A warning some days ahead, low salt (with a repeating reminder), empty, refill detected and level sensor unreachable. Up to two notification actions (for example WhatsApp plus the mobile app), in English or Dutch following the language of Home Assistant.
 - **Events.** Every alert also fires `salt_monitor_alert` for your own automations.
 
 ## Installation
@@ -51,6 +51,8 @@ All other settings are under **Configure** on the integration:
 | Warn this many days before salt is low | 7 | The early warning, sent once per fill |
 | Level that counts as empty | 5 % | Triggers the empty alert |
 | Rise that counts as a refill | 10 % | Smaller top-ups: use the button |
+| Minutes a rise must last to count as a refill | 30 | 0 confirms at once |
+| Remind again while salt stays low | every 3 days | 0 turns the reminder off |
 | Readings used for smoothing | 5 | Median filter; use 1 for sensors that update rarely |
 | Minutes unreachable before alerting | 30 | Level sensor health |
 
@@ -65,9 +67,10 @@ The low salt threshold is a number entity (`number.salt_monitor_low_threshold`, 
 | `sensor.salt_monitor_days_until_low` | Days until the low threshold is reached |
 | `sensor.salt_monitor_days_until_empty` | Days until 0 % |
 | `sensor.salt_monitor_expected_low_date` | Date on which the threshold is expected to be reached |
-| `sensor.salt_monitor_usage_per_day` | Usage in % per day; attribute `basis` is `measured` or `previous_cycle` |
+| `sensor.salt_monitor_usage_per_day` | Usage in % per day; attribute `basis` is `measured`, `blended` or `previous_cycle` |
 | `sensor.salt_monitor_forecast_status` | `Available`, `Learning`, `Low Salt`, `Insufficient Change`, `Confirming Refill` or `Waiting for Measurement` |
-| `sensor.salt_monitor_forecast_details` | Why there is no forecast yet, for example `4 of 7 days collected` |
+| `sensor.salt_monitor_forecast_details` | Explanation, for example `4 of 7 days collected` or `Based on 18 days of data` |
+| `sensor.salt_monitor_forecast_confidence` | `Low`, `Medium` or `High`: how much evidence the forecast rests on |
 | `sensor.salt_monitor_last_refill` | Time of the last refill; attributes hold the amount and the history |
 | `sensor.salt_monitor_days_since_refill` | Days since the last refill |
 | `sensor.salt_monitor_average_refill_interval` | Average number of days a fill lasts |
@@ -89,11 +92,16 @@ Install [saltwatch-card](https://github.com/thomasgregg/saltwatch-card) through 
 
 ## ESPHome sensor
 
-[`esphome/salt-level.yaml`](esphome/salt-level.yaml) is a D1 mini with an ultrasonic sensor in the lid of the salt tank. The full and empty distances are number entities, so calibration needs no reflash.
+[`esphome/salt-level.yaml`](esphome/salt-level.yaml) is a D1 mini with an ultrasonic sensor in the lid of the salt tank.
+
+- **Calibration without reflashing.** Fill the tank, close the lid, wait a few minutes and press **Set Current Distance as Full**. Do the same with **Set Current Distance as Empty** at the lowest useful level. Both values can also be typed in.
+- **No stale levels.** Impossible distances are ignored and the level becomes unknown when no valid reading arrives for 10 minutes, so a failed sensor cannot keep showing an old value.
+
+Changing the calibration shifts all percentages. Press **Reset forecast** afterwards so old and new levels are not mixed.
 
 ## Events
 
-`salt_monitor_alert` is fired with `type` set to `forecast`, `low`, `empty`, `refill`, `sensor_unavailable` or `sensor_recovered`.
+`salt_monitor_alert` is fired with `type` set to `forecast`, `low`, `low_reminder`, `empty`, `refill`, `sensor_unavailable` or `sensor_recovered`.
 
 ```yaml
 triggers:
@@ -105,7 +113,11 @@ triggers:
 
 ## How the forecast works
 
-Once an hour the filtered level is stored. The usage is the slope of a least-squares line through the samples since the last refill, which copes with the stepwise drop of regenerations and with sensor noise. Days until low is the distance to the threshold divided by that usage. An ultrasonic sensor measures the top of the salt, so salt bridges or an uneven surface show up in the level; stir or level the salt after refilling for the best result.
+Once an hour the filtered level is stored, and each day with enough samples becomes one daily value (the median of that day). The usage is a Theil-Sen trend through the daily values since the last refill: the median of the slopes between all pairs of days. One bad day, a shifted lid or the stepwise drop of regenerations therefore barely moves it. A forecast needs 7 daily values, a drop of at least 2 points and readings that follow the trend closely enough; otherwise the status says why. When earlier cycles exist, their usage is blended in, with the current cycle taking over fully after 21 days. Days until low is the distance to the threshold divided by the usage. An ultrasonic sensor measures the top of the salt, so salt bridges or an uneven surface show up in the level; stir or level the salt after refilling for the best result.
+
+## Credits
+
+The forecast approach (daily values, robust trend, refill confirmation, learning across cycles) and the entity states follow [SaltWatch](https://github.com/thomasgregg/saltwatch) by Thomas Gregg, which does the same on dedicated hardware. Salt Monitor brings it to any level sensor in Home Assistant.
 
 ## License
 

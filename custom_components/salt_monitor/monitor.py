@@ -28,7 +28,6 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from .const import (
-    BASIS_MEASURED,
     CONF_EMPTY_LEVEL,
     CONF_HEALTH_GRACE,
     CONF_HISTORY_DAYS,
@@ -43,7 +42,9 @@ from .const import (
     CONF_NOTIFY_REFILL,
     CONF_NOTIFY_TARGET,
     CONF_NOTIFY_TARGET_2,
+    CONF_REFILL_CONFIRM,
     CONF_REFILL_JUMP,
+    CONF_REMIND_DAYS,
     CONF_SMOOTHING,
     CONF_WARN_DAYS,
     DEFAULT_LOW_THRESHOLD,
@@ -57,6 +58,7 @@ from .const import (
     FORECAST_WAITING,
     HYSTERESIS,
     MAX_REFILLS_KEPT,
+    REFILL_KEEP,
     STATUS_FAULT,
     STATUS_GOOD,
     STATUS_INITIALIZING,
@@ -72,6 +74,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     "en": {
         "low": "🧂⚠️ Salt is running low: {level:.0f}% left (threshold {threshold:.0f}%).{eta}",
         "low_eta": "\nEmpty in about {days:.0f} days at the current usage.",
+        "reminder": "🧂⏰ Salt is still low: {level:.0f}% for {days:.0f} days now. Time to refill.",
         "empty": "🧂🚨 The salt tank is (almost) empty: {level:.0f}%. Refill it now, the softener stops softening without salt.",
         "forecast": "🧂📅 Salt will be low in about {days:.0f} days (around {date}). Now {level:.0f}%, usage {rate:.1f}% per day.",
         "refill": "🧂✅ Salt refilled: from {before:.0f}% to {after:.0f}%.{interval}",
@@ -83,6 +86,7 @@ MESSAGES: dict[str, dict[str, str]] = {
     "nl": {
         "low": "🧂⚠️ Het zout raakt op: nog {level:.0f}% (drempel {threshold:.0f}%).{eta}",
         "low_eta": "\nBij dit verbruik leeg over ongeveer {days:.0f} dagen.",
+        "reminder": "🧂⏰ Het zout is nog steeds bijna op: al {days:.0f} dagen {level:.0f}%. Tijd om bij te vullen.",
         "empty": "🧂🚨 De zoutbak is (bijna) leeg: {level:.0f}%. Vul nu bij, zonder zout onthardt de ontharder niet meer.",
         "forecast": "🧂📅 Over ongeveer {days:.0f} dagen is het zout bijna op (rond {date}). Nu {level:.0f}%, verbruik {rate:.1f}% per dag.",
         "refill": "🧂✅ Zout bijgevuld: van {before:.0f}% naar {after:.0f}%.{interval}",
@@ -119,6 +123,7 @@ class SaltMonitor:
         self.source_ok: bool = False
         self.bad_since: datetime | None = None
         self.refill_pending: bool = False
+        self.candidate: dict[str, Any] | None = None
         self._last_reading: datetime | None = None
         self._computed: Forecast = Forecast(status=FORECAST_WAITING)
 
@@ -129,6 +134,8 @@ class SaltMonitor:
         self.refills: list[dict[str, Any]] = []
         self.previous_rate: float | None = None
         self.low_notified: bool = False
+        self.low_notified_at: datetime | None = None
+        self.low_since: datetime | None = None
         self.empty_notified: bool = False
         self.forecast_notified: bool = False
         self.health_notified: bool = False
@@ -173,6 +180,9 @@ class SaltMonitor:
         self.refills = stored.get("refills", [])
         self.previous_rate = stored.get("previous_rate")
         self.low_notified = bool(stored.get("low_notified", False))
+        self.low_notified_at = _dt(stored.get("low_notified_at"))
+        self.low_since = _dt(stored.get("low_since"))
+        self.candidate = stored.get("candidate")
         self.empty_notified = bool(stored.get("empty_notified", False))
         self.forecast_notified = bool(stored.get("forecast_notified", False))
         self.health_notified = bool(stored.get("health_notified", False))
@@ -213,6 +223,9 @@ class SaltMonitor:
             "refills": self.refills[-MAX_REFILLS_KEPT:],
             "previous_rate": self.previous_rate,
             "low_notified": self.low_notified,
+            "low_notified_at": _iso(self.low_notified_at),
+            "low_since": _iso(self.low_since),
+            "candidate": self.candidate,
             "empty_notified": self.empty_notified,
             "forecast_notified": self.forecast_notified,
             "health_notified": self.health_notified,
@@ -252,7 +265,9 @@ class SaltMonitor:
 
         if not self._check_refill(now, stable, value):
             self.level = stable
-            self._add_sample(now)
+            if self.candidate is None:
+                # A possible refill stays out of the trend until it is confirmed.
+                self._add_sample(now)
         self._evaluate(now)
 
     @staticmethod
@@ -268,22 +283,52 @@ class SaltMonitor:
         return min(100.0, max(0.0, value))
 
     def _reference(self) -> float | None:
-        """Level before a possible refill: median of the last few hourly samples."""
+        """Level before a possible refill: the lowest sample of the last day.
+
+        Using the lowest value means a refill done in several small steps
+        still adds up to a detectable rise.
+        """
         if not self.samples:
             return None
-        return median(s[1] for s in self.samples[-3:])
+        cutoff = self.samples[-1][0] - DAY
+        return min(s[1] for s in self.samples if s[0] >= cutoff)
 
     def _check_refill(self, now: datetime, stable: float, latest: float) -> bool:
+        """Detect a refill; return True when one was registered just now."""
+        jump = self._num(CONF_REFILL_JUMP)
+        confirm = timedelta(minutes=self._num(CONF_REFILL_CONFIRM))
+        settled = len(self._raw) >= min(self._raw.maxlen or 1, 3)
+
+        if self.candidate is not None:
+            before = float(self.candidate["before"])
+            since = _dt(self.candidate["since"]) or now
+            if stable - before < jump * REFILL_KEEP:
+                # Fell back: an open lid or a shifted salt surface, not a refill.
+                self.candidate = None
+                self.refill_pending = False
+                self._schedule_save()
+                return False
+            if now - since >= confirm:
+                self.candidate = None
+                self.refill_pending = False
+                self._register_refill(now, before=before, after=stable, manual=False)
+                return True
+            self.refill_pending = True
+            return False
+
         reference = self._reference()
         if reference is None:
             self.refill_pending = False
             return False
-        jump = self._num(CONF_REFILL_JUMP)
-        needed = min(self._raw.maxlen or 1, 3)
-        if stable - reference >= jump and len(self._raw) >= needed:
-            self.refill_pending = False
-            self._register_refill(now, before=reference, after=stable, manual=False)
-            return True
+        if stable - reference >= jump and settled:
+            if confirm <= timedelta(0):
+                self.refill_pending = False
+                self._register_refill(now, before=reference, after=stable, manual=False)
+                return True
+            self.candidate = {"since": now.isoformat(), "before": reference}
+            self.refill_pending = True
+            self._schedule_save()
+            return False
         self.refill_pending = latest - reference >= jump
         return False
 
@@ -300,9 +345,13 @@ class SaltMonitor:
 
     # ---------------------------------------------------------------- refills
     def _register_refill(self, now: datetime, before: float, after: float, manual: bool) -> None:
-        measured = self._computed
-        if measured.basis == BASIS_MEASURED and measured.rate:
-            self.previous_rate = round(measured.rate, 4)
+        cycle_rate = self._computed.measured_rate
+        if cycle_rate:
+            # Learn from the finished cycle; older cycles keep half the weight.
+            learned = cycle_rate if self.previous_rate is None else (
+                0.5 * self.previous_rate + 0.5 * cycle_rate
+            )
+            self.previous_rate = round(learned, 4)
         previous = self.last_refill
         lasted = (now - previous).total_seconds() / DAY if previous else None
 
@@ -318,8 +367,12 @@ class SaltMonitor:
         )
         self.refills = self.refills[-MAX_REFILLS_KEPT:]
         self.level = after
+        self.candidate = None
+        self.refill_pending = False
         self.samples = [[now.timestamp(), round(after, 2)]]
         self.low_notified = False
+        self.low_notified_at = None
+        self.low_since = None
         self.empty_notified = False
         self.forecast_notified = False
         self._schedule_save()
@@ -397,14 +450,18 @@ class SaltMonitor:
         )
         self._health_check(now)
         level = self.current_level
-        if level is None:
+        if level is None or self.candidate is not None:
+            # No alerts on a level that is missing or still being confirmed.
             return
         fc = self._computed
         empty_level = self._num(CONF_EMPTY_LEVEL)
 
         if level <= self.threshold:
+            remind = self._num(CONF_REMIND_DAYS)
             if not self.low_notified:
                 self.low_notified = True
+                self.low_notified_at = now
+                self.low_since = now
                 self._schedule_save()
                 self._fire("low", level=round(level, 1), threshold=self.threshold)
                 if self.opt(CONF_NOTIFY_LOW):
@@ -412,8 +469,27 @@ class SaltMonitor:
                     self._send(
                         self._msg("low", level=level, threshold=self.threshold, eta=eta)
                     )
+            elif (
+                remind > 0
+                and self.low_notified_at is not None
+                and now - self.low_notified_at >= timedelta(days=remind)
+            ):
+                low_since = self.low_since or self.low_notified_at
+                self.low_notified_at = now
+                self._schedule_save()
+                self._fire("low_reminder", level=round(level, 1))
+                if self.opt(CONF_NOTIFY_LOW):
+                    self._send(
+                        self._msg(
+                            "reminder",
+                            level=level,
+                            days=(now - low_since).total_seconds() / DAY,
+                        )
+                    )
         elif self.low_notified and level > self.threshold + HYSTERESIS:
             self.low_notified = False
+            self.low_notified_at = None
+            self.low_since = None
             self._schedule_save()
 
         if level <= empty_level:

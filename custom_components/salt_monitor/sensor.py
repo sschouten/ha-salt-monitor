@@ -74,8 +74,9 @@ SENSORS: tuple[SaltSensorDescription, ...] = (
         value_fn=lambda m: _round(m.forecast.rate, 3),
         attrs_fn=lambda m: {
             "basis": m.forecast.basis,
-            "days_collected": _round(m.forecast.days_collected),
-            "previous_cycle_usage": m.previous_rate,
+            "days_collected": m.forecast.days_collected,
+            "this_cycle_usage": _round(m.forecast.measured_rate, 3),
+            "learned_usage": m.previous_rate,
         },
     ),
     SaltSensorDescription(
@@ -88,6 +89,12 @@ SENSORS: tuple[SaltSensorDescription, ...] = (
         key="forecast_details",
         translation_key="forecast_details",
         value_fn=lambda m: m.forecast.details,
+    ),
+    SaltSensorDescription(
+        key="forecast_confidence",
+        translation_key="forecast_confidence",
+        entity_category=EntityCategory.DIAGNOSTIC,
+        value_fn=lambda m: m.forecast.confidence,
     ),
     SaltSensorDescription(
         key="last_refill",

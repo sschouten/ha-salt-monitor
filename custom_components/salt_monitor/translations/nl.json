@@ -41,10 +41,12 @@
               "notify_low": "Melden als het zout bijna op is",
               "notify_empty": "Melden als de bak (bijna) leeg is",
               "notify_refill": "Melden als bijvullen is gedetecteerd",
-              "notify_health": "Melden als de niveausensor onbereikbaar is"
+              "notify_health": "Melden als de niveausensor onbereikbaar is",
+              "remind_days": "Opnieuw herinneren zolang het zout bijna op is, elke"
             },
             "data_description": {
-              "notify_target": "Bijv. een WhatsApp-groeps-id, of een notify-entiteit bij notify.send_message. Leeg laten bij notify.mobile_app_*."
+              "notify_target": "Bijv. een WhatsApp-groeps-id, of een notify-entiteit bij notify.send_message. Leeg laten bij notify.mobile_app_*.",
+              "remind_days": "0 zet de herinnering uit."
             }
           },
           "forecast": {
@@ -60,10 +62,12 @@
             "name": "Bijvuldetectie",
             "data": {
               "refill_jump": "Stijging die als bijvullen telt",
-              "smoothing_samples": "Aantal metingen voor afvlakking"
+              "smoothing_samples": "Aantal metingen voor afvlakking",
+              "refill_confirm": "Minuten dat een stijging moet aanhouden om als bijvullen te tellen"
             },
             "data_description": {
-              "smoothing_samples": "Het niveau is de mediaan van zoveel metingen; dat haalt uitschieters weg. Gebruik 1 bij sensoren die zelden updaten."
+              "smoothing_samples": "Het niveau is de mediaan van zoveel metingen; dat haalt uitschieters weg. Gebruik 1 bij sensoren die zelden updaten.",
+              "refill_confirm": "Voorkomt dat een open deksel of een verschoven zoutoppervlak als bijvullen telt. 0 bevestigt direct."
             }
           },
           "health": {
@@ -81,30 +85,69 @@
   },
   "entity": {
     "sensor": {
-      "level": { "name": "Zoutniveau" },
-      "status": { "name": "Zoutstatus" },
-      "days_until_low": { "name": "Dagen tot zout bijna op" },
-      "days_until_empty": { "name": "Dagen tot leeg" },
-      "expected_low_date": { "name": "Verwachte bijvuldatum" },
-      "usage_per_day": { "name": "Zoutverbruik per dag" },
-      "forecast_status": { "name": "Prognosestatus" },
-      "forecast_details": { "name": "Prognosedetails" },
-      "last_refill": { "name": "Laatst bijgevuld" },
-      "days_since_refill": { "name": "Dagen sinds bijvullen" },
-      "average_refill_interval": { "name": "Gemiddeld bijvulinterval" },
-      "samples": { "name": "Prognosemetingen" }
+      "level": {
+        "name": "Zoutniveau"
+      },
+      "status": {
+        "name": "Zoutstatus"
+      },
+      "days_until_low": {
+        "name": "Dagen tot zout bijna op"
+      },
+      "days_until_empty": {
+        "name": "Dagen tot leeg"
+      },
+      "expected_low_date": {
+        "name": "Verwachte bijvuldatum"
+      },
+      "usage_per_day": {
+        "name": "Zoutverbruik per dag"
+      },
+      "forecast_status": {
+        "name": "Prognosestatus"
+      },
+      "forecast_details": {
+        "name": "Prognosedetails"
+      },
+      "last_refill": {
+        "name": "Laatst bijgevuld"
+      },
+      "days_since_refill": {
+        "name": "Dagen sinds bijvullen"
+      },
+      "average_refill_interval": {
+        "name": "Gemiddeld bijvulinterval"
+      },
+      "samples": {
+        "name": "Prognosemetingen"
+      },
+      "forecast_confidence": {
+        "name": "Betrouwbaarheid prognose"
+      }
     },
     "binary_sensor": {
-      "low_salt": { "name": "Zout bijna op" },
-      "sensor_problem": { "name": "Probleem niveausensor" }
+      "low_salt": {
+        "name": "Zout bijna op"
+      },
+      "sensor_problem": {
+        "name": "Probleem niveausensor"
+      }
     },
     "number": {
-      "low_threshold": { "name": "Drempel zout bijna op" }
+      "low_threshold": {
+        "name": "Drempel zout bijna op"
+      }
     },
     "button": {
-      "mark_refilled": { "name": "Markeer als bijgevuld" },
-      "test_notification": { "name": "Testmelding versturen" },
-      "reset_forecast": { "name": "Prognose resetten" }
+      "mark_refilled": {
+        "name": "Markeer als bijgevuld"
+      },
+      "test_notification": {
+        "name": "Testmelding versturen"
+      },
+      "reset_forecast": {
+        "name": "Prognose resetten"
+      }
     }
   }
 }

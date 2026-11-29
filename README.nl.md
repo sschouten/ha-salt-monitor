@@ -10,11 +10,11 @@ Het is gemaakt voor [saltwatch-card](https://github.com/thomasgregg/saltwatch-ca
 
 ## Wat het doet
 
-- **Prognose.** Dagen tot het zout bijna op is, dagen tot leeg, verwachte bijvuldatum en verbruik per dag, uit een trendlijn door de uurwaarden sinds de laatste keer bijvullen.
-- **Bijvuldetectie.** Een stijging van het niveau telt als bijvullen, start een nieuwe cyclus en wordt vastgelegd met de hoeveelheid en hoe lang de vorige vulling meeging. Kleine bijvullingen markeer je met een knop.
-- **Direct weer een prognose na bijvullen.** Het verbruik van de vorige cyclus wordt gebruikt tot de nieuwe cyclus genoeg data heeft.
+- **Prognose.** Dagen tot het zout bijna op is, dagen tot leeg, verwachte bijvuldatum en verbruik per dag, uit een robuuste trend door de dagwaarden sinds de laatste keer bijvullen. Er komt pas een prognose als er genoeg consistente data is.
+- **Bijvuldetectie.** Een stijging van het niveau die aanhoudt telt als bijvullen, start een nieuwe cyclus en wordt vastgelegd met de hoeveelheid en hoe lang de vorige vulling meeging. Een stijging die weer terugvalt (open deksel, verschoven zoutoppervlak) wordt genegeerd. Kleine bijvullingen markeer je met een knop.
+- **Leert over bijvullingen heen.** Het verbruik van eerdere cycli wordt direct na het bijvullen gebruikt en daarna geleidelijk gemengd met de nieuwe cyclus, zodat de prognose niet elke keer een week wegvalt.
 - **Uitschieters wegfilteren.** Het niveau is de mediaan van de laatste metingen, dus één foute ultrasone meting verandert niets en telt niet als bijvullen.
-- **Meldingen.** Vooraf waarschuwen, zout bijna op, leeg, bijgevuld en niveausensor onbereikbaar. Maximaal twee meldingsacties (bijvoorbeeld WhatsApp en de mobiele app), in het Nederlands of Engels volgens de taal van Home Assistant.
+- **Meldingen.** Vooraf waarschuwen, zout bijna op (met een herhaalde herinnering), leeg, bijgevuld en niveausensor onbereikbaar. Maximaal twee meldingsacties (bijvoorbeeld WhatsApp en de mobiele app), in het Nederlands of Engels volgens de taal van Home Assistant.
 - **Events.** Elke melding geeft ook het event `salt_monitor_alert` voor eigen automations.
 
 ## Installatie
@@ -51,6 +51,8 @@ De overige instellingen staan onder **Configureren** bij de integratie:
 | Zoveel dagen vooraf waarschuwen | 7 | De vroege waarschuwing, één keer per vulling |
 | Niveau dat als leeg telt | 5 % | Geeft de leeg-melding |
 | Stijging die als bijvullen telt | 10 % | Kleinere bijvulling: gebruik de knop |
+| Minuten dat een stijging moet aanhouden | 30 | 0 bevestigt direct |
+| Opnieuw herinneren zolang het zout bijna op is | elke 3 dagen | 0 zet de herinnering uit |
 | Aantal metingen voor afvlakking | 5 | Mediaanfilter; gebruik 1 bij sensoren die zelden updaten |
 | Minuten onbereikbaar voor een melding | 30 | Gezondheid van de niveausensor |
 
@@ -65,9 +67,10 @@ De drempel voor "bijna op" is een number-entiteit (`number.salt_monitor_low_thre
 | `sensor.salt_monitor_days_until_low` | Dagen tot de drempel is bereikt |
 | `sensor.salt_monitor_days_until_empty` | Dagen tot 0 % |
 | `sensor.salt_monitor_expected_low_date` | Datum waarop de drempel naar verwachting wordt bereikt |
-| `sensor.salt_monitor_usage_per_day` | Verbruik in % per dag; attribuut `basis` is `measured` of `previous_cycle` |
+| `sensor.salt_monitor_usage_per_day` | Verbruik in % per dag; attribuut `basis` is `measured`, `blended` of `previous_cycle` |
 | `sensor.salt_monitor_forecast_status` | `Available`, `Learning`, `Low Salt`, `Insufficient Change`, `Confirming Refill` of `Waiting for Measurement` |
-| `sensor.salt_monitor_forecast_details` | Waarom er nog geen prognose is, bijvoorbeeld `4 of 7 days collected` |
+| `sensor.salt_monitor_forecast_details` | Toelichting, bijvoorbeeld `4 of 7 days collected` of `Based on 18 days of data` |
+| `sensor.salt_monitor_forecast_confidence` | `Low`, `Medium` of `High`: op hoeveel data de prognose steunt |
 | `sensor.salt_monitor_last_refill` | Tijdstip van de laatste bijvulling; attributen bevatten de hoeveelheid en de historie |
 | `sensor.salt_monitor_days_since_refill` | Dagen sinds bijvullen |
 | `sensor.salt_monitor_average_refill_interval` | Gemiddeld aantal dagen dat een vulling meegaat |
@@ -89,11 +92,16 @@ Installeer [saltwatch-card](https://github.com/thomasgregg/saltwatch-card) via H
 
 ## ESPHome-sensor
 
-[`esphome/salt-level.yaml`](esphome/salt-level.yaml) is een D1 mini met een ultrasone sensor in het deksel van de zoutbak. De afstanden voor vol en leeg zijn number-entiteiten, dus kalibreren kan zonder opnieuw te flashen.
+[`esphome/salt-level.yaml`](esphome/salt-level.yaml) is een D1 mini met een ultrasone sensor in het deksel van de zoutbak.
+
+- **Kalibreren zonder flashen.** Vul de bak, sluit het deksel, wacht een paar minuten en druk op **Set Current Distance as Full**. Doe hetzelfde met **Set Current Distance as Empty** bij het laagste bruikbare niveau. Je kunt beide waarden ook intypen.
+- **Geen verouderde niveaus.** Onmogelijke afstanden worden genegeerd en het niveau wordt onbekend als er 10 minuten geen geldige meting komt, zodat een kapotte sensor geen oude waarde blijft tonen.
+
+Een andere kalibratie verschuift alle percentages. Druk daarna op **Prognose resetten**, zodat oude en nieuwe niveaus niet door elkaar lopen.
 
 ## Events
 
-`salt_monitor_alert` wordt gegeven met `type` gelijk aan `forecast`, `low`, `empty`, `refill`, `sensor_unavailable` of `sensor_recovered`.
+`salt_monitor_alert` wordt gegeven met `type` gelijk aan `forecast`, `low`, `low_reminder`, `empty`, `refill`, `sensor_unavailable` of `sensor_recovered`.
 
 ```yaml
 triggers:
@@ -105,7 +113,11 @@ triggers:
 
 ## Hoe de prognose werkt
 
-Eén keer per uur wordt het gefilterde niveau opgeslagen. Het verbruik is de helling van een kleinste-kwadratenlijn door de metingen sinds de laatste bijvulling; dat gaat goed om met de stapsgewijze daling door regeneraties en met sensorruis. Dagen tot bijna op is de afstand tot de drempel gedeeld door dat verbruik. Een ultrasone sensor meet de bovenkant van het zout, dus zoutbruggen of een scheef oppervlak zie je terug in het niveau; strijk het zout glad na het bijvullen voor het beste resultaat.
+Eén keer per uur wordt het gefilterde niveau opgeslagen, en elke dag met genoeg metingen wordt één dagwaarde (de mediaan van die dag). Het verbruik is een Theil-Sen-trend door de dagwaarden sinds de laatste bijvulling: de mediaan van de hellingen tussen alle paren dagen. Eén slechte dag, een verschoven deksel of de stapsgewijze daling door regeneraties heeft daardoor nauwelijks invloed. Een prognose vraagt 7 dagwaarden, een daling van minstens 2 procentpunt en metingen die de trend goed genoeg volgen; anders zegt de status waarom. Zijn er eerdere cycli, dan wordt hun verbruik meegewogen; na 21 dagen telt alleen de huidige cyclus. Dagen tot bijna op is de afstand tot de drempel gedeeld door het verbruik. Een ultrasone sensor meet de bovenkant van het zout, dus zoutbruggen of een scheef oppervlak zie je terug in het niveau; strijk het zout glad na het bijvullen voor het beste resultaat.
+
+## Met dank aan
+
+De prognose-aanpak (dagwaarden, robuuste trend, bevestiging van bijvullen, leren over cycli) en de entiteitstatussen volgen [SaltWatch](https://github.com/thomasgregg/saltwatch) van Thomas Gregg, dat hetzelfde doet op eigen hardware. Salt Monitor brengt het naar elke niveausensor in Home Assistant.
 
 ## Licentie
 
