@@ -46,6 +46,8 @@ Alles zit in deze ene repository. De integratie brengt zijn eigen kaart mee, en 
 
 ## Installatie
 
+Vereist Home Assistant 2025.6 of nieuwer.
+
 1. HACS → drie puntjes → **Custom repositories** → voeg `https://github.com/sschouten/ha-salt-monitor` toe, type **Integration**.
 2. Installeer **Salt Monitor** en herstart Home Assistant.
 3. **Instellingen → Apparaten & diensten → Integratie toevoegen → Salt Monitor**.
@@ -98,7 +100,7 @@ layout: full
 
 Een gangbare opzet is een `compact` kaartje op je hoofddashboard met `navigation_path` naar een view met de `full` kaart.
 
-De uitgebreide kaart bevat ook de dagelijkse instellingen: de drempel, hoeveel dagen vooraf je gewaarschuwd wordt, een schakelaar die alle meldingen stilzet, en de vraag hoeveel zakken erin gingen na het bijvullen.
+De uitgebreide kaart bevat ook de dagelijkse instellingen: de drempel, hoeveel dagen vooraf je gewaarschuwd wordt, een schakelaar die alle meldingen stilzet, en de vraag hoeveel zakken erin gingen na het bijvullen. Onder de bijvulhistorie blijven de zakken van de laatste bijvulling staan, zodat je ze later nog kunt invullen of verbeteren, in kwart zakken.
 
 ## Entiteiten
 
@@ -120,7 +122,7 @@ Standaard aan:
 | `number.salt_monitor_bags_added` | Zakken bij de laatste bijvulling; hieruit wordt de inhoud van de bak geleerd |
 | `switch.salt_monitor_notifications` | Uit zet alle meldingen stil; de events blijven komen |
 | `button.salt_monitor_mark_refilled` | Handmatig een nieuwe vulling starten |
-| `button.salt_monitor_reset_forecast` | Het geleerde verbruik vergeten |
+| `button.salt_monitor_reset_forecast` | Vergeten wat geleerd is en het opnieuw opbouwen uit de opgeslagen historie; bijvullingen uit die historie worden opnieuw bepaald |
 | `button.salt_monitor_test_notification` | Testmelding versturen |
 
 Worden aangemaakt als je ze instelt:
@@ -140,7 +142,7 @@ Standaard uit; zet ze aan op de apparaatpagina als je ze wilt: dagen tot leeg, d
 - **Kalibreren zonder flashen.** Vul de bak, sluit het deksel, wacht een paar minuten en druk op **Set Current Distance as Full**. Doe hetzelfde met **Set Current Distance as Empty** bij het laagste bruikbare niveau.
 - **Geen verouderde niveaus.** Onmogelijke afstanden worden genegeerd en het niveau wordt onbekend als er 10 minuten geen geldige meting komt.
 
-Een andere kalibratie verschuift alle percentages. Druk daarna op **Prognose resetten**, zodat oude en nieuwe niveaus niet door elkaar lopen.
+Een andere kalibratie verschuift alle percentages. Druk daarna op **Markeer als bijgevuld**, zodat de prognose opnieuw begint met de nieuwe niveaus. **Prognose resetten** is hier niet voor bedoeld: die leest de oude niveaus weer in uit de historie.
 
 ## Events
 
@@ -156,7 +158,7 @@ triggers:
 
 ## Hoe de prognose werkt
 
-Eén keer per uur wordt het gefilterde niveau opgeslagen, en elke dag met genoeg metingen wordt één dagwaarde (de mediaan van die dag). Het verbruik is een Theil-Sen-trend door de dagwaarden sinds de laatste bijvulling: de mediaan van de hellingen tussen alle paren dagen. Eén slechte dag, een verschoven deksel of de stapsgewijze daling door regeneraties heeft daardoor nauwelijks invloed. Een prognose vraagt 7 dagwaarden, een daling van minstens 2 procentpunt en metingen die de trend goed genoeg volgen; anders zegt de status waarom. Zijn er eerdere vullingen, dan wordt hun verbruik meegewogen; na 21 dagen telt alleen de huidige. Tijd op vakantie telt niet mee in de trend.
+Bij het toevoegen wordt één keer tot 60 dagen opgeslagen historie van de niveausensor ingelezen. Daarna wordt het gefilterde niveau één keer per uur opgeslagen, en elke dag met genoeg metingen wordt één dagwaarde (de mediaan van die dag). Het verbruik is een Theil-Sen-trend door de dagwaarden sinds de laatste bijvulling: de mediaan van de hellingen tussen alle paren dagen. Eén slechte dag, een verschoven deksel of de stapsgewijze daling door regeneraties heeft daardoor nauwelijks invloed. Een prognose vraagt 7 dagwaarden, een daling van minstens 2 procentpunt en metingen die de trend goed genoeg volgen; anders zegt de status waarom. Zijn er eerdere vullingen, dan wordt hun verbruik meegewogen; na 21 dagen telt alleen de huidige. Tijd op vakantie telt niet mee in de trend.
 
 Een ultrasone sensor meet de bovenkant van het zout, dus een scheef oppervlak zie je terug in het niveau; strijk het zout glad na het bijvullen voor het beste resultaat.
 

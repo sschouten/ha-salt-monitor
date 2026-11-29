@@ -46,6 +46,8 @@ Everything is in this one repository. The integration brings its own card, and a
 
 ## Installation
 
+Needs Home Assistant 2025.6 or newer.
+
 1. HACS → three dots → **Custom repositories** → add `https://github.com/sschouten/ha-salt-monitor`, type **Integration**.
 2. Install **Salt Monitor** and restart Home Assistant.
 3. **Settings → Devices & services → Add integration → Salt Monitor**.
@@ -98,7 +100,7 @@ layout: full
 
 A common setup is a `compact` card on the main dashboard with `navigation_path` pointing at a view that holds the `full` card.
 
-The full card also holds the everyday settings: the low threshold, how many days ahead you are warned, a switch that silences all notifications, and the question how many bags went in after a refill.
+The full card also holds the everyday settings: the low threshold, how many days ahead you are warned, a switch that silences all notifications, and the question how many bags went in after a refill. Below the refill history the bags of the last refill stay visible, so you can still fill them in or correct them later, in quarter bags.
 
 ## Entities
 
@@ -120,7 +122,7 @@ On by default:
 | `number.salt_monitor_bags_added` | Bags put in at the last refill; the tank capacity is learned from it |
 | `switch.salt_monitor_notifications` | Off silences every notification; the events still fire |
 | `button.salt_monitor_mark_refilled` | Start a new fill by hand |
-| `button.salt_monitor_reset_forecast` | Forget the learned usage |
+| `button.salt_monitor_reset_forecast` | Forget what was learned and build it up again from the recorded history; refills found in that history are worked out again |
 | `button.salt_monitor_test_notification` | Send a test notification |
 
 Created when you set them up:
@@ -140,7 +142,7 @@ Off by default, enable them on the device page if you want them: days until empt
 - **Calibration without reflashing.** Fill the tank, close the lid, wait a few minutes and press **Set Current Distance as Full**. Do the same with **Set Current Distance as Empty** at the lowest useful level.
 - **No stale levels.** Impossible distances are ignored and the level becomes unknown when no valid reading arrives for 10 minutes.
 
-Changing the calibration shifts all percentages. Press **Reset forecast** afterwards so old and new levels are not mixed.
+Changing the calibration shifts all percentages. Press **Mark as refilled** afterwards, so the forecast starts again from the new levels. **Reset forecast** is not meant for this: it reads the old levels back in from the history.
 
 ## Events
 
@@ -156,7 +158,7 @@ triggers:
 
 ## How the forecast works
 
-Once an hour the filtered level is stored, and each day with enough samples becomes one daily value (the median of that day). The usage is a Theil-Sen trend through the daily values since the last refill: the median of the slopes between all pairs of days. One bad day, a shifted lid or the stepwise drop of regenerations therefore barely moves it. A forecast needs 7 daily values, a drop of at least 2 points and readings that follow the trend closely enough; otherwise the status says why. When earlier fills exist, their usage is blended in, with the current fill taking over fully after 21 days. Time on vacation is left out of the trend.
+When you add the integration, up to 60 days of recorded history of the level sensor is read in once. From then on the filtered level is stored once an hour, and each day with enough samples becomes one daily value (the median of that day). The usage is a Theil-Sen trend through the daily values since the last refill: the median of the slopes between all pairs of days. One bad day, a shifted lid or the stepwise drop of regenerations therefore barely moves it. A forecast needs 7 daily values, a drop of at least 2 points and readings that follow the trend closely enough; otherwise the status says why. When earlier fills exist, their usage is blended in, with the current fill taking over fully after 21 days. Time on vacation is left out of the trend.
 
 An ultrasonic sensor measures the top of the salt, so an uneven surface shows up in the level; level the salt after refilling for the best result.
 
