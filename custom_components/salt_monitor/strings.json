@@ -10,7 +10,7 @@
           "notify_targets": "Send notifications to"
         },
         "data_description": {
-          "notify_targets": "Pick one or more. To send through another action, type the action followed by its target, for example: whatsapp.send_message 1203630000000@g.us"
+          "notify_targets": "Pick one or more. To send through another action, type the action followed by its target, for example: whatsapp.send_message 0000000000@g.us"
         }
       }
     },
@@ -34,7 +34,7 @@
               "remind_days": "Remind again while salt stays low, every"
             },
             "data_description": {
-              "notify_targets": "Pick one or more. To send through another action, type the action followed by its target, for example: whatsapp.send_message 1203630000000@g.us",
+              "notify_targets": "Pick one or more. To send through another action, type the action followed by its target, for example: whatsapp.send_message 0000000000@g.us",
               "remind_days": "0 turns the reminder off."
             }
           },

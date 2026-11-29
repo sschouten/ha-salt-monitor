@@ -4,7 +4,7 @@
  * by the integration itself, so there is nothing extra to install.
  */
 
-const CARD_VERSION = "0.4.2";
+const CARD_VERSION = "0.4.3";
 const PLATFORM = "salt_monitor";
 const CHART_DAYS = 30;
 const CHART_REFRESH_MS = 30 * 60 * 1000;

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.3
+
+- README with screenshots of the card.
+- Example names in the ESPHome file and the tests are generic.
+
 ## 0.4.2
 
 - A refill is a rise within the hour. A level that creeps up over many hours no longer counts, live or in the history import.

@@ -1072,7 +1072,7 @@ class SaltMonitor:
 
         A target is a notify entity, a notify action such as
         notify.mobile_app_phone, or another action followed by its target:
-        "whatsapp.send_message 1203...@g.us".
+        "whatsapp.send_message <group id>".
         """
         for item in self.opt(CONF_NOTIFY_TARGETS) or []:
             parts = _SPLIT.split(str(item).strip(), maxsplit=1)

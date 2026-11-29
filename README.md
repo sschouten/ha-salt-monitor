@@ -1,26 +1,48 @@
-# Salt Monitor
+<h1 align="center">Salt Monitor</h1>
 
-[Nederlands](README.nl.md)
+<p align="center"><strong>Know when your water softener needs salt, before it runs out.</strong><br>
+A Home Assistant integration with its own dashboard card. Works with any sensor that reports the salt level in percent.</p>
 
-Salt level forecast and refill tracking for water softeners in Home Assistant.
+<p align="center">
+  <a href="https://github.com/sschouten/ha-salt-monitor/releases"><img alt="Release" src="https://img.shields.io/github/v/release/sschouten/ha-salt-monitor?style=flat-square"></a>
+  <a href="https://github.com/sschouten/ha-salt-monitor/actions/workflows/validate.yml"><img alt="Validate" src="https://img.shields.io/github/actions/workflow/status/sschouten/ha-salt-monitor/validate.yml?style=flat-square&label=validate"></a>
+  <img alt="HACS custom repository" src="https://img.shields.io/badge/HACS-custom%20repository-41BDF5?style=flat-square">
+  <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/github/license/sschouten/ha-salt-monitor?style=flat-square"></a>
+</p>
 
-Salt Monitor takes any sensor that reports the salt level as a percentage, learns how fast the salt is used and tells you when to refill. It works with a DIY ultrasonic sensor (an ESPHome package is included) or with a softener integration that already reports a level.
+<p align="center"><a href="README.nl.md">Nederlands</a></p>
 
-Everything is in this one repository: the integration brings its own dashboard card, so there is nothing else to install.
+<p align="center">
+  <img src="images/card-full-light-en.png" alt="The Salt Monitor card in its full layout, light theme" width="390">
+  <img src="images/card-full-dark-en.png" alt="The Salt Monitor card in its full layout, dark theme" width="390">
+</p>
 
-## What it does
+<p align="center"><sub>Screenshots show demo data.</sub></p>
 
-- **Own dashboard card.** A softener with the salt level, status and refill forecast. In its full layout the same card also shows a chart, the refill history and the settings.
-- **Forecast, from day one.** Days until the salt is low, the expected refill date and the usage per day, from a robust trend through the daily levels since the last refill. When you add the integration it reads the recorded history of your level sensor, so with a few weeks of history you have a forecast and your earlier refills straight away.
-- **No forecast on thin evidence.** Without enough consistent data the status says why.
-- **Refill detection.** A rise in the level counts as a refill once the readings are steady for five minutes, so shortly after the lid is back on. A rise that falls back again (an open lid) is ignored. Each refill is logged with the amount added and how long the previous fill lasted. Small top-ups can be marked with a button.
-- **Learns across refills.** The usage of earlier fills is reused right after a refill and then gradually blended with the new one.
-- **Salt bridge detection.** With a water meter: when water keeps being used but the salt level does not drop, the salt has probably caked together or the softener no longer regenerates.
-- **Kilograms and cost.** Kilograms left, usage per month, how many bags fit and the cost per year. You do not need to know the capacity of your tank: after a refill the card asks how many bags you put in and works it out.
-- **Notifications.** An early warning, low salt with a repeating reminder, empty, refill detected, salt bridge, sensor unreachable and a monthly summary. To as many targets as you like, in English or Dutch.
-- **Refilled button in the notification.** On the mobile app the alert has a button that marks the refill.
-- **Shopping list.** Adds "Buy softener salt" to a to-do list when the salt is about to run low.
-- **Vacation aware.** The forecast pauses while nobody is home for more than a day. This uses Home Assistant's own home zone, so there is nothing to set up.
+## Why
+
+A softener without salt keeps running and quietly stops softening. Salt Monitor watches the level, learns how fast you use salt and tells you a week ahead that it is time to buy a bag. It also notices the things a level alone does not show: a refill, a salt bridge, a sensor that stopped reporting.
+
+Everything is in this one repository. The integration brings its own card, and an ESPHome package for a DIY ultrasonic sensor is included.
+
+## At a glance
+
+<p align="center">
+  <img src="images/card-states-en.png" alt="The card in six situations: good, learning, low salt, possible salt bridge, paused and sensor fault" width="860">
+</p>
+
+| | |
+| --- | --- |
+| **Forecast from day one** | Reads the recorded history of your level sensor when you add it, so with a few weeks of history you have a forecast and your earlier refills straight away. |
+| **Honest forecast** | A robust trend through daily levels. Without enough consistent data it says why instead of guessing. |
+| **Refill detection** | A rise within the hour that holds steady for five minutes. An open lid or a level that creeps up does not count. |
+| **Salt bridge detection** | With a water meter: water keeps being used but the salt does not drop. |
+| **Kilograms and cost** | Kilograms left, usage per month, bags that fit and cost per year. The tank capacity is learned from the bags you put in. |
+| **Notifications** | Early warning, low salt with a reminder, empty, refill, salt bridge, sensor unreachable and a monthly summary, to as many targets as you like. English and Dutch. |
+| **Refilled from your phone** | The mobile notification has a button that marks the refill. |
+| **Shopping list** | Adds "Buy softener salt" to a to-do list when the salt is about to run low. |
+| **Vacation aware** | Pauses while nobody is home for more than a day, using Home Assistant's own home zone. |
+| **One card** | Compact, normal or full. The full layout adds the chart, the refill history and the everyday settings. |
 
 ## Installation
 
@@ -43,7 +65,7 @@ The first screen asks for three things:
 To notify through another action, type the action followed by its target in that same field:
 
 ```
-whatsapp.send_message 1203630000000@g.us
+whatsapp.send_message 0000000000@g.us
 telegram_bot.send_message 123456789
 ```
 

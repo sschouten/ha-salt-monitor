@@ -10,7 +10,7 @@
           "notify_targets": "Meldingen sturen naar"
         },
         "data_description": {
-          "notify_targets": "Kies er één of meer. Voor een andere actie typ je de actie gevolgd door het doel, bijvoorbeeld: whatsapp.send_message 1203630000000@g.us"
+          "notify_targets": "Kies er één of meer. Voor een andere actie typ je de actie gevolgd door het doel, bijvoorbeeld: whatsapp.send_message 0000000000@g.us"
         }
       }
     },
@@ -34,7 +34,7 @@
               "remind_days": "Opnieuw herinneren zolang het zout bijna op is, elke"
             },
             "data_description": {
-              "notify_targets": "Kies er één of meer. Voor een andere actie typ je de actie gevolgd door het doel, bijvoorbeeld: whatsapp.send_message 1203630000000@g.us",
+              "notify_targets": "Kies er één of meer. Voor een andere actie typ je de actie gevolgd door het doel, bijvoorbeeld: whatsapp.send_message 0000000000@g.us",
               "remind_days": "0 zet de herinnering uit."
             }
           },

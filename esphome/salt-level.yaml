@@ -56,9 +56,9 @@ sensor:
     pin: D2
     model: DHT22
     temperature:
-      name: "Meterkast Temperature"
+      name: "Temperature"
     humidity:
-      name: "Meterkast Humidity"
+      name: "Humidity"
     update_interval: 30s
 
   - platform: wifi_signal

@@ -1,26 +1,48 @@
-# Salt Monitor
+<h1 align="center">Salt Monitor</h1>
 
-[English](README.md)
+<p align="center"><strong>Weet wanneer je waterontharder zout nodig heeft, voordat het op is.</strong><br>
+Een Home Assistant-integratie met een eigen dashboardkaart. Werkt met elke sensor die het zoutniveau in procenten geeft.</p>
 
-Zoutprognose en bijvulregistratie voor waterontharders in Home Assistant.
+<p align="center">
+  <a href="https://github.com/sschouten/ha-salt-monitor/releases"><img alt="Release" src="https://img.shields.io/github/v/release/sschouten/ha-salt-monitor?style=flat-square"></a>
+  <a href="https://github.com/sschouten/ha-salt-monitor/actions/workflows/validate.yml"><img alt="Validate" src="https://img.shields.io/github/actions/workflow/status/sschouten/ha-salt-monitor/validate.yml?style=flat-square&label=validate"></a>
+  <img alt="HACS custom repository" src="https://img.shields.io/badge/HACS-custom%20repository-41BDF5?style=flat-square">
+  <a href="LICENSE"><img alt="License MIT" src="https://img.shields.io/github/license/sschouten/ha-salt-monitor?style=flat-square"></a>
+</p>
 
-Salt Monitor neemt een sensor die het zoutniveau als percentage geeft, leert hoe snel het zout opgaat en vertelt wanneer je moet bijvullen. Het werkt met een zelfbouwsensor (een ESPHome-pakket zit erbij) of met een ontharder-integratie die al een niveau geeft.
+<p align="center"><a href="README.md">English</a></p>
 
-Alles zit in deze ene repository: de integratie brengt zijn eigen dashboardkaart mee, dus je hoeft niets anders te installeren.
+<p align="center">
+  <img src="images/card-full-light-nl.png" alt="De Salt Monitor-kaart in de uitgebreide weergave, licht thema" width="390">
+  <img src="images/card-full-dark-nl.png" alt="De Salt Monitor-kaart in de uitgebreide weergave, donker thema" width="390">
+</p>
 
-## Wat het doet
+<p align="center"><sub>De screenshots tonen voorbeelddata.</sub></p>
 
-- **Eigen dashboardkaart.** Een ontharder met het zoutniveau, de status en de bijvulprognose. In de uitgebreide weergave toont dezelfde kaart ook een grafiek, de bijvulhistorie en de instellingen.
-- **Prognose, vanaf dag één.** Dagen tot het zout bijna op is, de verwachte bijvuldatum en het verbruik per dag, uit een robuuste trend door de dagwaarden sinds de laatste keer bijvullen. Bij het toevoegen leest de integratie de historie van je niveausensor in, dus met een paar weken historie heb je meteen een prognose en je eerdere bijvullingen.
-- **Geen prognose op dun bewijs.** Zonder genoeg consistente data zegt de status waarom.
-- **Bijvuldetectie.** Een stijging van het niveau telt als bijvullen zodra de metingen vijf minuten stabiel zijn, dus kort nadat het deksel er weer op zit. Een stijging die weer terugvalt (open deksel) wordt genegeerd. Elke bijvulling wordt vastgelegd met de hoeveelheid en hoe lang de vorige vulling meeging. Kleine bijvullingen markeer je met een knop.
-- **Leert over vullingen heen.** Het verbruik van eerdere vullingen wordt direct na het bijvullen gebruikt en daarna geleidelijk gemengd met de nieuwe.
-- **Zoutbrug-detectie.** Met een watermeter: als er water verbruikt blijft worden maar het zoutniveau niet zakt, is het zout waarschijnlijk samengeklonterd of regenereert de ontharder niet meer.
-- **Kilo's en kosten.** Kilo's over, verbruik per maand, hoeveel zakken erbij passen en de kosten per jaar. Je hoeft de inhoud van je bak niet te weten: na het bijvullen vraagt de kaart hoeveel zakken je erin deed en rekent het uit.
-- **Meldingen.** Vooraf waarschuwen, bijna op met een herhaalde herinnering, leeg, bijgevuld, zoutbrug, sensor onbereikbaar en een maandoverzicht. Naar zoveel doelen als je wilt, in het Nederlands of Engels.
-- **Knop Bijgevuld in de melding.** In de mobiele app heeft de melding een knop die het bijvullen markeert.
-- **Boodschappenlijst.** Zet "Zout kopen voor de waterontharder" op een to-do-lijst als het zout bijna op raakt.
-- **Rekening met vakantie.** De prognose pauzeert als er langer dan een dag niemand thuis is. Dit gebruikt de thuiszone van Home Assistant zelf, dus je hoeft niets in te stellen.
+## Waarom
+
+Een ontharder zonder zout draait gewoon door en onthardt ongemerkt niet meer. Salt Monitor bewaakt het niveau, leert hoe snel je zout verbruikt en zegt een week vooraf dat het tijd is om een zak te kopen. Hij ziet ook wat een niveau alleen niet laat zien: een bijvulling, een zoutbrug, een sensor die niets meer doorgeeft.
+
+Alles zit in deze ene repository. De integratie brengt zijn eigen kaart mee, en er zit een ESPHome-pakket bij voor een zelfbouwsensor met ultrasoon.
+
+## In één oogopslag
+
+<p align="center">
+  <img src="images/card-states-nl.png" alt="De kaart in zes situaties: goed, aan het leren, bijna op, mogelijke zoutbrug, gepauzeerd en sensorstoring" width="860">
+</p>
+
+| | |
+| --- | --- |
+| **Prognose vanaf dag één** | Leest bij het toevoegen de opgeslagen historie van je niveausensor in, dus met een paar weken historie heb je meteen een prognose en je eerdere bijvullingen. |
+| **Eerlijke prognose** | Een robuuste trend door dagwaarden. Zonder genoeg consistente data zegt hij waarom, in plaats van te gokken. |
+| **Bijvuldetectie** | Een stijging binnen het uur die vijf minuten stabiel blijft. Een open deksel of een niveau dat langzaam omhoog kruipt telt niet. |
+| **Zoutbrug-detectie** | Met een watermeter: er wordt water verbruikt maar het zout zakt niet. |
+| **Kilo's en kosten** | Kilo's over, verbruik per maand, zakken die erbij passen en kosten per jaar. De inhoud van de bak wordt geleerd uit de zakken die je erin doet. |
+| **Meldingen** | Vooraf waarschuwen, bijna op met herinnering, leeg, bijgevuld, zoutbrug, sensor onbereikbaar en een maandoverzicht, naar zoveel doelen als je wilt. Nederlands en Engels. |
+| **Bijgevuld vanaf je telefoon** | De mobiele melding heeft een knop die het bijvullen markeert. |
+| **Boodschappenlijst** | Zet "Zout kopen voor de waterontharder" op een to-do-lijst als het zout bijna op raakt. |
+| **Rekening met vakantie** | Pauzeert als er langer dan een dag niemand thuis is, via de thuiszone van Home Assistant zelf. |
+| **Eén kaart** | Compact, normaal of uitgebreid. De uitgebreide weergave voegt de grafiek, de bijvulhistorie en de dagelijkse instellingen toe. |
 
 ## Installatie
 
@@ -43,7 +65,7 @@ Het eerste scherm vraagt drie dingen:
 Wil je via een andere actie melden, typ dan in datzelfde veld de actie gevolgd door het doel:
 
 ```
-whatsapp.send_message 1203630000000@g.us
+whatsapp.send_message 0000000000@g.us
 telegram_bot.send_message 123456789
 ```
 

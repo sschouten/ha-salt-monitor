@@ -14,7 +14,7 @@ from homeassistant.util import dt as dt_util
 from custom_components.salt_monitor.const import DOMAIN
 
 LEVEL = "sensor.salt_level"
-WATER = "sensor.watermeter_stand"
+WATER = "sensor.water_meter"
 ATTRS = {"unit_of_measurement": "%"}
 WATER_ATTRS = {"unit_of_measurement": "m³", "device_class": "water"}
 TARGETS = ["whatsapp.send_message 123@g.us", "notify.mobile_app_phone"]
@@ -481,16 +481,16 @@ async def test_salt_bridge_detected_from_water_usage(
 # ------------------------------------------------------------------ vacation
 async def test_vacation_pauses_forecast_clock(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
     _mock_notify(hass)
-    hass.states.async_set("person.steven", "home")
+    hass.states.async_set("person.resident", "home")
     await _setup(
-        hass, options={"presence_entity": "person.steven", "notify_forecast": False}
+        hass, options={"presence_entity": "person.resident", "notify_forecast": False}
     )
     level = await _feed(hass, freezer, 8, 90, 2)
     before = float(_state(hass, "usage_per_day").state)
     assert abs(before - 2) < 0.05
 
     # Ten days away: no usage, the level stays where it is.
-    hass.states.async_set("person.steven", "not_home")
+    hass.states.async_set("person.resident", "not_home")
     await _hours(hass, freezer, 30)
     forecast = _state(hass, "forecast_status")
     assert forecast.state == "paused"
@@ -498,7 +498,7 @@ async def test_vacation_pauses_forecast_clock(hass: HomeAssistant, freezer: Froz
     assert _state(hass, "days_until_low").state == "unknown"
     await _hours(hass, freezer, 9 * 24)
 
-    hass.states.async_set("person.steven", "home")
+    hass.states.async_set("person.resident", "home")
     await hass.async_block_till_done()
     await _feed(hass, freezer, 3, level, 2)
     # Without the pause the flat ten days would drag the usage far below 2.
@@ -510,9 +510,9 @@ async def test_vacation_pauses_forecast_clock(hass: HomeAssistant, freezer: Froz
 async def test_shopping_item_added_once_per_fill(hass: HomeAssistant):
     _mock_notify(hass)
     todo = async_mock_service(hass, "todo", "add_item")
-    hass.states.async_set("todo.boodschappen", "0")
+    hass.states.async_set("todo.shopping_list", "0")
     await _setup(
-        hass, level="30", options={"todo_entity": "todo.boodschappen", "notify_forecast": False}
+        hass, level="30", options={"todo_entity": "todo.shopping_list", "notify_forecast": False}
     )
     hass.states.async_set(LEVEL, "19", ATTRS)
     await hass.async_block_till_done()
@@ -520,7 +520,7 @@ async def test_shopping_item_added_once_per_fill(hass: HomeAssistant):
     await hass.async_block_till_done()
     assert len(todo) == 1
     assert todo[0].data["item"] == "Buy softener salt"
-    assert todo[0].data["entity_id"] in ("todo.boodschappen", ["todo.boodschappen"])
+    assert todo[0].data["entity_id"] in ("todo.shopping_list", ["todo.shopping_list"])
 
     hass.states.async_set(LEVEL, "90", ATTRS)  # refill
     await hass.async_block_till_done()
@@ -589,13 +589,13 @@ async def test_config_flow_suggests_sensor_and_lists_targets(hass: HomeAssistant
         {
             "name": "Salt Monitor",
             "level_entity": LEVEL,
-            "notify_targets": ["notify.mobile_app_phone", "whatsapp.send_message 120363@g.us"],
+            "notify_targets": ["notify.mobile_app_phone", "whatsapp.send_message 0000000000@g.us"],
         },
     )
     assert result["type"] == "create_entry"
     assert result["data"]["notify_targets"] == [
         "notify.mobile_app_phone",
-        "whatsapp.send_message 120363@g.us",
+        "whatsapp.send_message 0000000000@g.us",
     ]
 
     entry = hass.config_entries.async_entries(DOMAIN)[0]
@@ -603,7 +603,7 @@ async def test_config_flow_suggests_sensor_and_lists_targets(hass: HomeAssistant
     section = {str(k): v for k, v in result["data_schema"].schema.items()}["notifications"]
     fields = {str(k): v for k, v in section.schema.schema.items()}
     # A typed target stays selectable.
-    assert "whatsapp.send_message 120363@g.us" in fields["notify_targets"].config["options"]
+    assert "whatsapp.send_message 0000000000@g.us" in fields["notify_targets"].config["options"]
 
 
 async def test_migration_from_version_1(hass: HomeAssistant):
@@ -819,14 +819,14 @@ async def test_options_suggest_water_meter_and_shopping_list(hass: HomeAssistant
         WATER, "100", {**WATER_ATTRS, "state_class": "total_increasing"}
     )
     hass.states.async_set("sensor.shower_water", "3", WATER_ATTRS)
-    hass.states.async_set("todo.boodschappen", "0")
-    hass.states.async_set("todo.klusjes", "0")
+    hass.states.async_set("todo.shopping_list", "0")
+    hass.states.async_set("todo.chores", "0")
     entry = await _setup(hass)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     sections = {str(k): v for k, v in result["data_schema"].schema.items()}
     extras = {str(k): k for k in sections["extras"].schema.schema}
     assert extras["water_entity"].description["suggested_value"] == WATER
-    assert extras["todo_entity"].description["suggested_value"] == "todo.boodschappen"
+    assert extras["todo_entity"].description["suggested_value"] == "todo.shopping_list"
     notifications = {str(k): v for k, v in sections["notifications"].schema.schema.items()}
     assert notifications["notify_events"].config["options"] == [
         "forecast", "low", "empty", "refill", "bridge", "health", "monthly"
