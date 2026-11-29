@@ -6,10 +6,11 @@ Zoutprognose en bijvulregistratie voor waterontharders in Home Assistant.
 
 Salt Monitor neemt een sensor die het zoutniveau als percentage geeft, leert hoe snel het zout opgaat en vertelt wanneer je moet bijvullen. Het werkt met een zelfbouwsensor (een ESPHome-voorbeeld zit erbij) of met een ontharder-integratie die al een niveau geeft.
 
-Het is gemaakt voor [saltwatch-card](https://github.com/thomasgregg/saltwatch-card): de entiteiten gebruiken dezelfde statussen als de SaltWatch-firmware, dus de kaart toont niveau, status en prognose zonder extra templates.
+Alles zit in deze ene repository: de integratie brengt zijn eigen dashboardkaart mee, dus je hoeft niets anders te installeren.
 
 ## Wat het doet
 
+- **Eigen dashboardkaart.** Een zoutbak met niveau, status, bijvulprognose en drempel. Hij verschijnt vanzelf in de kaartkiezer, in het Nederlands of Engels.
 - **Prognose.** Dagen tot het zout bijna op is, dagen tot leeg, verwachte bijvuldatum en verbruik per dag, uit een robuuste trend door de dagwaarden sinds de laatste keer bijvullen. Er komt pas een prognose als er genoeg consistente data is.
 - **Bijvuldetectie.** Een stijging van het niveau die aanhoudt telt als bijvullen, start een nieuwe cyclus en wordt vastgelegd met de hoeveelheid en hoe lang de vorige vulling meeging. Een stijging die weer terugvalt (open deksel, verschoven zoutoppervlak) wordt genegeerd. Kleine bijvullingen markeer je met een knop.
 - **Leert over bijvullingen heen.** Het verbruik van eerdere cycli wordt direct na het bijvullen gebruikt en daarna geleidelijk gemengd met de nieuwe cyclus, zodat de prognose niet elke keer een week wegvalt.
@@ -81,14 +82,29 @@ De drempel voor "bijna op" is een number-entiteit (`number.salt_monitor_low_thre
 | `button.salt_monitor_reset_forecast` | Het geleerde verbruik vergeten |
 | `button.salt_monitor_test_notification` | Testmelding versturen |
 
-De status- en prognosewaarden zijn bewust Engels: saltwatch-card leest precies deze teksten en vertaalt ze zelf.
+De status- en prognosewaarden zijn vaste Engelse teksten; de kaart vertaalt ze.
 
 ## Dashboard
 
-Installeer [saltwatch-card](https://github.com/thomasgregg/saltwatch-card) via HACS (custom repository, type **Dashboard**). Gebruik daarna een van deze:
+De **Salt Monitor Card** wordt door de integratie geladen. Bewerk een dashboard, kies **Kaart toevoegen** en zoek op "Salt Monitor". Hij vindt zijn entiteiten zelf; heb je meer dan één Salt Monitor, dan kies je in de editor welke je wilt zien.
 
-- [`dashboards/salt-card.yaml`](dashboards/salt-card.yaml): de losse kaart, om overal te plakken.
-- [`dashboards/salt-view.nl.yaml`](dashboards/salt-view.nl.yaml): een complete view (tab) met de kaart, prognose, bijvullingen en verloop. De Engelse versie is [`dashboards/salt-view.yaml`](dashboards/salt-view.yaml).
+```yaml
+type: custom:salt-monitor-card
+```
+
+| Optie | Standaard | Betekenis |
+| --- | --- | --- |
+| `device_id` | eerste Salt Monitor | Welke Salt Monitor je toont |
+| `name` | Zoutniveau | Titel |
+| `show_details` | `true` | Verbruik per dag en laatste bijvulling |
+| `show_refill_button` | `false` | Knop om bijvullen te markeren; twee keer drukken om te bevestigen |
+| `compact` | `false` | Kleinere weergave |
+
+Tikken op de kaart opent het verloop van het niveau. Zie je de kaart niet direct na het installeren, ververs dan één keer je browser.
+
+Voor een complete view (tab) met de kaart, prognose, bijvullingen en verloop plak je [`dashboards/salt-view.nl.yaml`](dashboards/salt-view.nl.yaml) of de Engelse [`dashboards/salt-view.yaml`](dashboards/salt-view.yaml).
+
+De status- en prognose-entiteiten gebruiken dezelfde waarden als de SaltWatch-firmware, dus [saltwatch-card](https://github.com/thomasgregg/saltwatch-card) werkt ook met deze entiteiten als je die liever gebruikt.
 
 ## ESPHome-sensor
 

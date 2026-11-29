@@ -1,14 +1,6 @@
-# Single card. Add it to any dashboard: Edit dashboard → Add card → Manual → paste.
-# Requires saltwatch-card (HACS → Custom repositories → https://github.com/thomasgregg/saltwatch-card, type Dashboard).
-type: custom:saltwatch-card
-source: entities
-level_entity: sensor.salt_monitor_level
-threshold_entity: number.salt_monitor_low_threshold
-status_entity: sensor.salt_monitor_status
-forecast_entity: sensor.salt_monitor_days_until_low
-forecast_status_entity: sensor.salt_monitor_forecast_status
-forecast_details_entity: sensor.salt_monitor_forecast_details
-metric_mode: both
-display_mode: both
-show_status: true
-show_low_marker: true
+# Single card. Edit dashboard → Add card → search "Salt Monitor", or choose
+# Manual and paste this. The card comes with the integration.
+type: custom:salt-monitor-card
+show_details: true
+show_refill_button: false
+compact: false
