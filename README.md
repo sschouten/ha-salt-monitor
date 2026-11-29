@@ -99,8 +99,9 @@ type: custom:salt-monitor-card
 | `show_details` | `true` | Usage per day and last refill |
 | `show_refill_button` | `false` | Button to mark a refill; press twice to confirm |
 | `compact` | `false` | Smaller layout |
+| `navigation_path` | *(empty)* | View to open on tap, for example `/dashboard-salt/salt`; empty opens the level history |
 
-Tapping the card opens the history of the level. If the card does not show up right after installing, refresh the browser once.
+Tapping the card opens the history of the level, or the view set in `navigation_path`. That way a small card on your main dashboard can lead to the complete view below. If the card does not show up right after installing, refresh the browser once.
 
 For a complete view (tab) with the card, forecast, refills and history, paste [`dashboards/salt-view.yaml`](dashboards/salt-view.yaml) or the Dutch [`dashboards/salt-view.nl.yaml`](dashboards/salt-view.nl.yaml).
 

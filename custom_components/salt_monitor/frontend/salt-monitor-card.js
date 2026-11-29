@@ -4,7 +4,7 @@
  * by the integration itself, so there is nothing extra to install.
  */
 
-const CARD_VERSION = "0.2.1";
+const CARD_VERSION = "0.2.2";
 const PLATFORM = "salt_monitor";
 
 // translation_key -> fallback entity id (single instance, default ids)
@@ -53,6 +53,7 @@ const TEXT = {
     ed_details: "Show usage and last refill",
     ed_button: "Show the Refilled button",
     ed_compact: "Compact layout",
+    ed_navigate: "Open this view on tap (empty: level history)",
   },
   nl: {
     title: "Zoutniveau",
@@ -84,6 +85,7 @@ const TEXT = {
     ed_details: "Verbruik en laatste bijvulling tonen",
     ed_button: "Knop Bijgevuld tonen",
     ed_compact: "Compacte weergave",
+    ed_navigate: "Open deze view bij tikken (leeg: verloop van het niveau)",
   },
 };
 
@@ -117,6 +119,7 @@ class SaltMonitorCard extends HTMLElement {
         { name: "show_details", selector: { boolean: {} } },
         { name: "show_refill_button", selector: { boolean: {} } },
         { name: "compact", selector: { boolean: {} } },
+        { name: "navigation_path", selector: { navigation: {} } },
       ],
       computeLabel: (schema, localize) => {
         const lang = (document.documentElement.lang || "en").startsWith("nl") ? "nl" : "en";
@@ -126,6 +129,7 @@ class SaltMonitorCard extends HTMLElement {
           show_details: TEXT[lang].ed_details,
           show_refill_button: TEXT[lang].ed_button,
           compact: TEXT[lang].ed_compact,
+          navigation_path: TEXT[lang].ed_navigate,
         };
         return labels[schema.name] || schema.name;
       },
@@ -335,7 +339,10 @@ class SaltMonitorCard extends HTMLElement {
       </ha-card>`;
 
     const wrap = this.shadowRoot.querySelector(".wrap");
-    const open = () => this._moreInfo(ids.level);
+    const open = () =>
+      this._config.navigation_path
+        ? this._navigate(this._config.navigation_path)
+        : this._moreInfo(ids.level);
     wrap.addEventListener("click", open);
     wrap.addEventListener("keydown", (ev) => {
       if (ev.key === "Enter" || ev.key === " ") {
@@ -429,6 +436,17 @@ class SaltMonitorCard extends HTMLElement {
         <rect class="frame" x="${left}" y="${top}" width="${right - left}" height="${height}" rx="6"></rect>
         <line class="mark" x1="16" x2="104" y1="${markY}" y2="${markY}"></line>
       </svg>`;
+  }
+
+  _navigate(path) {
+    window.history.pushState(null, "", path);
+    window.dispatchEvent(
+      new CustomEvent("location-changed", {
+        bubbles: true,
+        composed: true,
+        detail: { replace: false },
+      })
+    );
   }
 
   _moreInfo(entityId) {
