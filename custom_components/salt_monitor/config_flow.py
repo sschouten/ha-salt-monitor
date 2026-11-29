@@ -8,7 +8,7 @@ import voluptuous as vol
 
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult, OptionsFlow
 from homeassistant.const import CONF_NAME
-from homeassistant.core import callback
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.data_entry_flow import section
 from homeassistant.helpers import selector
 
@@ -59,21 +59,54 @@ def _req(key: str, defaults: dict[str, Any]) -> vol.Required:
     return vol.Required(key, default=defaults.get(key, DEFAULTS.get(key)))
 
 
-def _notify(defaults: dict[str, Any]) -> dict:
+def _action_options(hass: HomeAssistant) -> list[str]:
+    """Notification actions this Home Assistant knows about."""
+    services = hass.services.async_services()
+    actions = {f"notify.{name}" for name in services.get("notify", {})}
+    # Messaging integrations such as WhatsApp or Telegram offer <domain>.send_message
+    actions |= {
+        f"{domain}.send_message"
+        for domain, names in services.items()
+        if "send_message" in names
+    }
+    return sorted(actions)
+
+
+def _target_options(hass: HomeAssistant) -> list[str]:
+    """Notify entities, the targets of notify.send_message."""
+    return sorted(hass.states.async_entity_ids("notify"))
+
+
+def _dropdown(options: list[str], current: Any) -> selector.SelectSelector:
+    """Dropdown that still accepts a typed value (group ids, new services)."""
+    if current and current not in options:
+        options = [*options, current]
+    return selector.SelectSelector(
+        selector.SelectSelectorConfig(
+            options=options,
+            custom_value=True,
+            mode=selector.SelectSelectorMode.DROPDOWN,
+        )
+    )
+
+
+def _notify(hass: HomeAssistant, defaults: dict[str, Any]) -> dict:
+    actions = _action_options(hass)
+    targets = _target_options(hass)
     return {
         vol.Optional(key, description={"suggested_value": defaults.get(key) or None}):
-            selector.TextSelector()
+            _dropdown(actions if key in ACTION_KEYS else targets, defaults.get(key))
         for key in TEXT_KEYS
     }
 
 
-def _options_schema(d: dict[str, Any]) -> vol.Schema:
+def _options_schema(hass: HomeAssistant, d: dict[str, Any]) -> vol.Schema:
     return vol.Schema(
         {
             vol.Required("notifications"): section(
                 vol.Schema(
                     {
-                        **_notify(d),
+                        **_notify(hass, d),
                         _req(CONF_NOTIFY_FORECAST, d): selector.BooleanSelector(),
                         _req(CONF_NOTIFY_LOW, d): selector.BooleanSelector(),
                         _req(CONF_NOTIFY_EMPTY, d): selector.BooleanSelector(),
@@ -161,7 +194,7 @@ class SaltMonitorConfigFlow(ConfigFlow, domain=DOMAIN):
                     CONF_LEVEL_ENTITY,
                     description={"suggested_value": defaults.get(CONF_LEVEL_ENTITY)},
                 ): selector.EntitySelector(selector.EntitySelectorConfig(domain="sensor")),
-                **_notify(defaults),
+                **_notify(self.hass, defaults),
             }
         )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
@@ -188,5 +221,5 @@ class SaltMonitorOptionsFlow(OptionsFlow):
         if user_input is not None:
             defaults.update(_flatten(user_input))
         return self.async_show_form(
-            step_id="init", data_schema=_options_schema(defaults), errors=errors
+            step_id="init", data_schema=_options_schema(self.hass, defaults), errors=errors
         )

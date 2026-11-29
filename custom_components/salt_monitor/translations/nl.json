@@ -13,8 +13,8 @@
           "notify_target_2": "Tweede meldingsdoel"
         },
         "data_description": {
-          "notify_action": "Bijv. whatsapp.send_message, notify.mobile_app_telefoon of notify.send_message.",
-          "notify_target": "Bijv. een WhatsApp-groeps-id, of een notify-entiteit bij notify.send_message. Leeg laten bij notify.mobile_app_*."
+          "notify_action": "Kies een actie uit de lijst of typ er zelf een, bijv. whatsapp.send_message of notify.mobile_app_telefoon.",
+          "notify_target": "Typ een WhatsApp-groeps-id, of kies een notify-entiteit bij notify.send_message. Leeg laten bij notify.mobile_app_*."
         }
       }
     },
@@ -45,8 +45,9 @@
               "remind_days": "Opnieuw herinneren zolang het zout bijna op is, elke"
             },
             "data_description": {
-              "notify_target": "Bijv. een WhatsApp-groeps-id, of een notify-entiteit bij notify.send_message. Leeg laten bij notify.mobile_app_*.",
-              "remind_days": "0 zet de herinnering uit."
+              "notify_target": "Typ een WhatsApp-groeps-id, of kies een notify-entiteit bij notify.send_message. Leeg laten bij notify.mobile_app_*.",
+              "remind_days": "0 zet de herinnering uit.",
+              "notify_action": "Kies een actie uit de lijst of typ er zelf een, bijv. whatsapp.send_message of notify.mobile_app_telefoon."
             }
           },
           "forecast": {

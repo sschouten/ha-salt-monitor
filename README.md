@@ -40,7 +40,7 @@ Pick the sensor that reports the salt level in % (0 to 100) and, optionally, whe
 | `notify.mobile_app_iphone` | *(empty)* |
 | `notify.send_message` | `notify.my_notifier` (entity) |
 
-The second action and target work the same way and are optional. Use the **Send test notification** button to check both.
+Both fields are dropdowns: the action list shows every `notify.*` action and every `*.send_message` action your Home Assistant knows, the target list shows your notify entities. You can also type a value, which is how you enter a WhatsApp group id. The second action and target work the same way and are optional. Use the **Send test notification** button to check both.
 
 All other settings are under **Configure** on the integration:
 

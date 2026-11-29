@@ -360,3 +360,42 @@ async def test_second_cycle_learns_from_first(hass: HomeAssistant, freezer: Froz
     assert abs(usage.attributes["learned_usage"] - 2) < 0.1
     assert _state(hass, "forecast_details").state == "Based on previous refill cycle"
     assert _state(hass, "forecast_confidence").state == "Low"
+
+
+async def test_notification_dropdown_lists_known_actions(hass: HomeAssistant):
+    async_mock_service(hass, "whatsapp", "send_message")
+    async_mock_service(hass, "notify", "mobile_app_phone")
+    async_mock_service(hass, "light", "turn_on")
+    hass.states.async_set("notify.my_notifier", "unknown")
+    hass.states.async_set(LEVEL, "80", ATTRS)
+
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    schema = result["data_schema"].schema
+    by_key = {str(key): value for key, value in schema.items()}
+    actions = by_key["notify_action"].config["options"]
+    assert "whatsapp.send_message" in actions
+    assert "notify.mobile_app_phone" in actions
+    assert "light.turn_on" not in actions
+    assert by_key["notify_action"].config["custom_value"] is True
+    assert by_key["notify_target"].config["options"] == ["notify.my_notifier"]
+
+    # A typed group id that is not in the list is still accepted.
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {
+            "name": "Salt Monitor",
+            "level_entity": LEVEL,
+            "notify_action": "whatsapp.send_message",
+            "notify_target": "120363@g.us",
+            "notify_action_2": "notify.mobile_app_phone",
+        },
+    )
+    assert result["type"] == "create_entry"
+    assert result["data"]["notify_target"] == "120363@g.us"
+
+    # The options form keeps the typed value selectable.
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    section = {str(k): v for k, v in result["data_schema"].schema.items()}["notifications"]
+    fields = {str(k): v for k, v in section.schema.schema.items()}
+    assert "120363@g.us" in fields["notify_target"].config["options"]

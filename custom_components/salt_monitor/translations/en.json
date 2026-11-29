@@ -13,8 +13,8 @@
           "notify_target_2": "Second notification target"
         },
         "data_description": {
-          "notify_action": "For example whatsapp.send_message, notify.mobile_app_phone or notify.send_message.",
-          "notify_target": "For example a WhatsApp group id, or a notify entity when using notify.send_message. Leave empty for notify.mobile_app_*."
+          "notify_action": "Pick an action from the list or type one, for example whatsapp.send_message or notify.mobile_app_phone.",
+          "notify_target": "Type a WhatsApp group id, or pick a notify entity when using notify.send_message. Leave empty for notify.mobile_app_*."
         }
       }
     },
@@ -45,8 +45,9 @@
               "remind_days": "Remind again while salt stays low, every"
             },
             "data_description": {
-              "notify_target": "For example a WhatsApp group id, or a notify entity when using notify.send_message. Leave empty for notify.mobile_app_*.",
-              "remind_days": "0 turns the reminder off."
+              "notify_target": "Type a WhatsApp group id, or pick a notify entity when using notify.send_message. Leave empty for notify.mobile_app_*.",
+              "remind_days": "0 turns the reminder off.",
+              "notify_action": "Pick an action from the list or type one, for example whatsapp.send_message or notify.mobile_app_phone."
             }
           },
           "forecast": {
