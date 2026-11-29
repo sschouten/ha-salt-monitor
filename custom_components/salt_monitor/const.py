@@ -9,56 +9,78 @@ DEFAULT_NAME = "Salt Monitor"
 CONF_LEVEL_ENTITY = "level_entity"
 
 # Notifications
-CONF_NOTIFY_ACTION = "notify_action"
-CONF_NOTIFY_TARGET = "notify_target"
-CONF_NOTIFY_ACTION_2 = "notify_action_2"
-CONF_NOTIFY_TARGET_2 = "notify_target_2"
+CONF_NOTIFY_TARGETS = "notify_targets"
 CONF_NOTIFY_LOW = "notify_low"
 CONF_NOTIFY_EMPTY = "notify_empty"
 CONF_NOTIFY_FORECAST = "notify_forecast"
 CONF_NOTIFY_REFILL = "notify_refill"
 CONF_NOTIFY_HEALTH = "notify_health"
+CONF_NOTIFY_BRIDGE = "notify_bridge"
+CONF_NOTIFY_MONTHLY = "notify_monthly"
 CONF_REMIND_DAYS = "remind_days"
 
-# Levels
-CONF_EMPTY_LEVEL = "empty_level"
+# Removed in config entry version 2, kept for the migration
+CONF_NOTIFY_ACTION = "notify_action"
+CONF_NOTIFY_TARGET = "notify_target"
+CONF_NOTIFY_ACTION_2 = "notify_action_2"
+CONF_NOTIFY_TARGET_2 = "notify_target_2"
 
-# Forecast
+# Salt in kilograms
+CONF_CAPACITY_KG = "capacity_kg"
+CONF_BAG_KG = "bag_kg"
+CONF_BAG_PRICE = "bag_price"
+
+# Water usage (salt bridge detection)
+CONF_WATER_ENTITY = "water_entity"
+CONF_BRIDGE_LITERS = "bridge_liters"
+
+# Extras
+CONF_PRESENCE_ENTITY = "presence_entity"
+CONF_TODO_ENTITY = "todo_entity"
+CONF_TODO_ITEM = "todo_item"
+
+# Advanced
+CONF_EMPTY_LEVEL = "empty_level"
 CONF_MIN_DAYS = "min_days"
 CONF_HISTORY_DAYS = "history_days"
 CONF_WARN_DAYS = "warn_days"
-
-# Refill detection
 CONF_REFILL_JUMP = "refill_jump"
-CONF_SMOOTHING = "smoothing_samples"
 CONF_REFILL_CONFIRM = "refill_confirm"
-
-# Health
+CONF_SMOOTHING = "smoothing_samples"
 CONF_HEALTH_GRACE = "health_grace"
 
 DEFAULTS: dict[str, object] = {
-    CONF_NOTIFY_ACTION: "",
-    CONF_NOTIFY_TARGET: "",
-    CONF_NOTIFY_ACTION_2: "",
-    CONF_NOTIFY_TARGET_2: "",
+    CONF_NOTIFY_TARGETS: [],
     CONF_NOTIFY_LOW: True,
     CONF_NOTIFY_EMPTY: True,
     CONF_NOTIFY_FORECAST: True,
     CONF_NOTIFY_REFILL: True,
     CONF_NOTIFY_HEALTH: True,
+    CONF_NOTIFY_BRIDGE: True,
+    CONF_NOTIFY_MONTHLY: True,
     CONF_REMIND_DAYS: 3,
+    CONF_CAPACITY_KG: 0,
+    CONF_BAG_KG: 25,
+    CONF_BAG_PRICE: 0,
+    CONF_WATER_ENTITY: "",
+    CONF_BRIDGE_LITERS: 4000,
+    CONF_PRESENCE_ENTITY: "",
+    CONF_TODO_ENTITY: "",
+    CONF_TODO_ITEM: "",
     CONF_EMPTY_LEVEL: 5,
     CONF_MIN_DAYS: 7,
     CONF_HISTORY_DAYS: 60,
     CONF_WARN_DAYS: 7,
     CONF_REFILL_JUMP: 10,
-    CONF_SMOOTHING: 5,
     CONF_REFILL_CONFIRM: 30,
+    CONF_SMOOTHING: 5,
     CONF_HEALTH_GRACE: 30,
 }
 
 DEFAULT_LOW_THRESHOLD = 20.0
 EVENT_ALERT = "salt_monitor_alert"
+EVENT_MOBILE_ACTION = "mobile_app_notification_action"
+MOBILE_ACTION_PREFIX = "SALT_MONITOR_REFILLED_"
 STORAGE_VERSION = 1
 TICK_MINUTES = 5
 MAX_REFILLS_KEPT = 20
@@ -76,33 +98,58 @@ MAX_RESIDUAL = 5.0
 BLEND_DAYS = 21.0
 # A refill candidate is dropped when the rise shrinks below this share of the jump
 REFILL_KEEP = 0.75
+# The level counts as "dropped" for salt bridge detection after this many points
+DROP_STEP = 2.0
+# Being away this long counts as a vacation; the forecast clock then pauses
+VACATION_HOURS = 24
+# Usage per m3 of water is only reported after this much water in the cycle
+MIN_CYCLE_LITERS = 500.0
+SUMMARY_HOUR = 9
 
-# State strings, kept identical to the SaltWatch firmware so that
-# saltwatch-card understands them without extra mapping.
-STATUS_GOOD = "Good"
-STATUS_LOW = "Low Salt"
-STATUS_FAULT = "Sensor Fault"
-STATUS_INITIALIZING = "Initializing"
+# Entity states (translated through the translation files)
+STATUS_GOOD = "good"
+STATUS_LOW = "low"
+STATUS_BRIDGE = "salt_bridge"
+STATUS_FAULT = "sensor_fault"
+STATUS_INITIALIZING = "initializing"
+STATUSES = [STATUS_GOOD, STATUS_LOW, STATUS_BRIDGE, STATUS_FAULT, STATUS_INITIALIZING]
 
-FORECAST_AVAILABLE = "Available"
-FORECAST_LEARNING = "Learning"
-FORECAST_LOW = "Low Salt"
-FORECAST_INSUFFICIENT = "Insufficient Change"
-FORECAST_CONFIRMING = "Confirming Refill"
-FORECAST_WAITING = "Waiting for Measurement"
+FORECAST_AVAILABLE = "available"
+FORECAST_LEARNING = "learning"
+FORECAST_LOW = "low"
+FORECAST_INSUFFICIENT = "insufficient_change"
+FORECAST_CONFIRMING = "confirming_refill"
+FORECAST_WAITING = "waiting"
+FORECAST_PAUSED = "paused"
+FORECAST_STATES = [
+    FORECAST_AVAILABLE,
+    FORECAST_LEARNING,
+    FORECAST_LOW,
+    FORECAST_INSUFFICIENT,
+    FORECAST_CONFIRMING,
+    FORECAST_WAITING,
+    FORECAST_PAUSED,
+]
 
-DETAIL_INSUFFICIENT = "Not enough salt usage yet"
-DETAIL_INCONSISTENT = "Readings are too inconsistent"
-DETAIL_PREVIOUS = "Based on previous refill cycle"
-DETAIL_LOW = "Low threshold reached"
-DETAIL_CONFIRMING = "Checking possible refill"
-DETAIL_WAITING = "Waiting for first reading"
-DETAIL_INVALID = "Waiting for valid readings"
+# Why the forecast is what it is
+DETAIL_MEASURED = "measured"
+DETAIL_PREVIOUS = "previous_cycle"
+DETAIL_LEARNING = "learning"
+DETAIL_INSUFFICIENT = "insufficient"
+DETAIL_INCONSISTENT = "inconsistent"
+DETAIL_LOW = "low"
+DETAIL_CONFIRMING = "confirming"
+DETAIL_WAITING = "waiting"
+DETAIL_INVALID = "invalid"
+DETAIL_PAUSED = "paused"
 
 BASIS_MEASURED = "measured"
 BASIS_PREVIOUS = "previous_cycle"
 BASIS_BLENDED = "blended"
 
-CONFIDENCE_LOW = "Low"
-CONFIDENCE_MEDIUM = "Medium"
-CONFIDENCE_HIGH = "High"
+CONFIDENCE_LOW = "low"
+CONFIDENCE_MEDIUM = "medium"
+CONFIDENCE_HIGH = "high"
+CONFIDENCES = [CONFIDENCE_LOW, CONFIDENCE_MEDIUM, CONFIDENCE_HIGH]
+
+AWAY_STATES = {"not_home", "off", "away", "0", "false"}

@@ -1,15 +1,24 @@
-# Example ESPHome salt level sensor for Salt Monitor.
-# D1 mini + ultrasonic distance sensor (HC-SR04 style) mounted in the lid of
-# the salt tank, optional DHT22 for temperature and humidity.
+# Salt level sensor for Salt Monitor: D1 mini + ultrasonic distance sensor
+# (HC-SR04 style) in the lid of the salt tank.
+#
+# The measuring part comes from this repository as a package, so improvements
+# arrive with a normal "Install" in ESPHome. This file only holds what is yours.
 #
 # Add to the ESPHome secrets.yaml:
 #   salt_level_api_key: "<output of: openssl rand -base64 32>"
 #   salt_level_ota_password: "<password>"
 #   fallback_ap_password: "<password, at least 8 characters>"
-#
-# Calibrate from Home Assistant, no reflash needed:
-#   Salt Distance Full  = distance from sensor to the salt when the tank is full
-#   Salt Distance Empty = distance from sensor to the bottom (or the level you call empty)
+
+substitutions:
+  trigger_pin: D5
+  echo_pin: D6
+
+packages:
+  salt_monitor:
+    url: https://github.com/sschouten/ha-salt-monitor
+    files: [esphome/salt-level-package.yaml]
+    ref: main
+    refresh: 1d
 
 esphome:
   name: salt-level
@@ -40,86 +49,9 @@ wifi:
 
 captive_portal:
 
-number:
-  - platform: template
-    name: "Salt Distance Full"
-    id: full_cm
-    unit_of_measurement: "cm"
-    entity_category: config
-    mode: box
-    min_value: 0
-    max_value: 200
-    step: 0.5
-    initial_value: 10
-    restore_value: true
-    optimistic: true
-    on_value:
-      - component.update: salt_level
-
-  - platform: template
-    name: "Salt Distance Empty"
-    id: empty_cm
-    unit_of_measurement: "cm"
-    entity_category: config
-    mode: box
-    min_value: 0
-    max_value: 200
-    step: 0.5
-    initial_value: 25
-    restore_value: true
-    optimistic: true
-    on_value:
-      - component.update: salt_level
-
+# Your own extras. Everything below is optional.
 sensor:
-  # Distance from the sensor to the salt (cm)
-  - platform: ultrasonic
-    trigger_pin: D5
-    echo_pin: D6
-    name: "Salt Distance"
-    id: salt_distance
-    unit_of_measurement: "cm"
-    device_class: distance
-    state_class: measurement
-    accuracy_decimals: 1
-    update_interval: 10s
-    timeout: 2m          # a distance (2 metres), not a duration
-    filters:
-      - filter_out: nan
-      # Ignore readings that cannot be the salt surface (closer than 2 cm, further than 2 m)
-      - lambda: |-
-          if (x < 0.02 || x > 2.0) return {};
-          return x;
-      - multiply: 100.0
-      - median:
-          window_size: 15
-          send_every: 6
-          send_first_at: 3
-      # No valid reading for 10 minutes: report unknown instead of a stale level
-      - timeout: 10min
-    on_value:
-      - component.update: salt_level
-
-  # Salt level in %, this is the entity you select in Salt Monitor
-  - platform: template
-    name: "Salt Level"
-    id: salt_level
-    unit_of_measurement: "%"
-    state_class: measurement
-    icon: mdi:shaker-outline
-    accuracy_decimals: 1
-    update_interval: never
-    lambda: |-
-      float d = id(salt_distance).state;
-      float full = id(full_cm).state;
-      float empty = id(empty_cm).state;
-      if (isnan(d) || isnan(full) || isnan(empty) || empty <= full) return NAN;
-      float pct = (empty - d) * 100.0 / (empty - full);
-      if (pct > 100) pct = 100;
-      if (pct < 0) pct = 0;
-      return pct;
-
-  # Optional: temperature / humidity (AM2302 / DHT22)
+  # Temperature / humidity (AM2302 / DHT22)
   - platform: dht
     pin: D2
     model: DHT22
@@ -134,34 +66,6 @@ sensor:
     update_interval: 60s
 
 button:
-  # Calibration: fill the tank, close the lid, wait a few minutes, press "Full".
-  # Do the same for "Empty" at the lowest useful salt level.
-  - platform: template
-    name: "Set Current Distance as Full"
-    entity_category: config
-    icon: mdi:arrow-collapse-up
-    on_press:
-      - if:
-          condition:
-            lambda: 'return !isnan(id(salt_distance).state);'
-          then:
-            - number.set:
-                id: full_cm
-                value: !lambda 'return roundf(id(salt_distance).state * 2.0f) / 2.0f;'
-
-  - platform: template
-    name: "Set Current Distance as Empty"
-    entity_category: config
-    icon: mdi:arrow-collapse-down
-    on_press:
-      - if:
-          condition:
-            lambda: 'return !isnan(id(salt_distance).state);'
-          then:
-            - number.set:
-                id: empty_cm
-                value: !lambda 'return roundf(id(salt_distance).state * 2.0f) / 2.0f;'
-
   - platform: restart
     name: "Restart"
     entity_category: diagnostic

@@ -20,7 +20,9 @@ from .const import (
     CONFIDENCE_MEDIUM,
     DETAIL_INCONSISTENT,
     DETAIL_INSUFFICIENT,
+    DETAIL_LEARNING,
     DETAIL_LOW,
+    DETAIL_MEASURED,
     DETAIL_PREVIOUS,
     DETAIL_WAITING,
     FORECAST_AVAILABLE,
@@ -56,13 +58,14 @@ class Forecast:
     """Result of one forecast calculation."""
 
     status: str
-    details: str | None = None
+    detail: str | None = None  # key explaining the status, see DETAIL_* constants
     rate: float | None = None
     days_low: float | None = None
     days_empty: float | None = None
     basis: str | None = None
     confidence: str | None = None
     days_collected: int = 0
+    days_needed: int = 0
     measured_rate: float | None = None  # trustworthy rate of this cycle only
 
 
@@ -130,7 +133,7 @@ def compute(
 ) -> Forecast:
     """Work out when the level reaches the low threshold."""
     if level is None:
-        return Forecast(status=FORECAST_WAITING, details=DETAIL_WAITING)
+        return Forecast(status=FORECAST_WAITING, detail=DETAIL_WAITING)
 
     tr = trend(samples)
     learned = learned_rate if learned_rate and learned_rate >= MIN_RATE else None
@@ -144,22 +147,22 @@ def compute(
 
     rate: float | None = None
     basis: str | None = None
-    details: str | None = None
+    detail: str | None = None
     if measured is not None and learned is not None:
         # Recent evidence gradually outweighs what earlier cycles taught us.
         weight = min(1.0, tr.span / BLEND_DAYS)
         rate = weight * measured + (1 - weight) * learned
         basis = BASIS_BLENDED if weight < 1 else BASIS_MEASURED
-        details = f"Based on {tr.days} days of data"
+        detail = DETAIL_MEASURED
     elif measured is not None:
-        rate, basis = measured, BASIS_MEASURED
-        details = f"Based on {tr.days} days of data"
+        rate, basis, detail = measured, BASIS_MEASURED, DETAIL_MEASURED
     elif learned is not None:
         # Right after a refill, or while this cycle is too flat or too noisy.
-        rate, basis, details = learned, BASIS_PREVIOUS, DETAIL_PREVIOUS
+        rate, basis, detail = learned, BASIS_PREVIOUS, DETAIL_PREVIOUS
 
     common = {
         "days_collected": tr.days,
+        "days_needed": int(min_days),
         "measured_rate": measured,
     }
     if rate is not None and rate < MIN_RATE:
@@ -168,7 +171,7 @@ def compute(
     if level <= threshold:
         return Forecast(
             status=FORECAST_LOW,
-            details=DETAIL_LOW,
+            detail=DETAIL_LOW,
             rate=rate,
             days_low=0.0,
             days_empty=level / rate if rate else None,
@@ -181,18 +184,18 @@ def compute(
         if not enough_days:
             return Forecast(
                 status=FORECAST_LEARNING,
-                details=f"{min(tr.days, int(min_days))} of {int(min_days)} days collected",
+                detail=DETAIL_LEARNING,
                 **common,
             )
         return Forecast(
             status=FORECAST_INSUFFICIENT,
-            details=DETAIL_INSUFFICIENT if consistent else DETAIL_INCONSISTENT,
+            detail=DETAIL_INSUFFICIENT if consistent else DETAIL_INCONSISTENT,
             **common,
         )
 
     return Forecast(
         status=FORECAST_AVAILABLE,
-        details=details,
+        detail=detail,
         rate=rate,
         days_low=(level - threshold) / rate,
         days_empty=level / rate,

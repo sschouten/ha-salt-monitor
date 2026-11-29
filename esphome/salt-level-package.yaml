@@ -1,0 +1,118 @@
+# Salt Monitor: ESPHome package for an ultrasonic salt level sensor.
+# Include it from your own device config, see salt-level.yaml in this folder.
+# Everything you may want to change is a substitution.
+
+substitutions:
+  trigger_pin: D5
+  echo_pin: D6
+  full_distance: "10"     # cm from the sensor to the salt when the tank is full
+  empty_distance: "25"    # cm from the sensor to the salt at your "empty" level
+  measure_interval: 10s
+
+number:
+  - platform: template
+    name: "Salt Distance Full"
+    id: full_cm
+    unit_of_measurement: "cm"
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 200
+    step: 0.5
+    initial_value: ${full_distance}
+    restore_value: true
+    optimistic: true
+    on_value:
+      - component.update: salt_level
+
+  - platform: template
+    name: "Salt Distance Empty"
+    id: empty_cm
+    unit_of_measurement: "cm"
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 200
+    step: 0.5
+    initial_value: ${empty_distance}
+    restore_value: true
+    optimistic: true
+    on_value:
+      - component.update: salt_level
+
+sensor:
+  # Distance from the sensor to the salt (cm)
+  - platform: ultrasonic
+    trigger_pin: ${trigger_pin}
+    echo_pin: ${echo_pin}
+    name: "Salt Distance"
+    id: salt_distance
+    unit_of_measurement: "cm"
+    device_class: distance
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: ${measure_interval}
+    timeout: 2m          # a distance (2 metres), not a duration
+    filters:
+      - filter_out: nan
+      # Ignore readings that cannot be the salt surface (closer than 2 cm, further than 2 m)
+      - lambda: |-
+          if (x < 0.02 || x > 2.0) return {};
+          return x;
+      - multiply: 100.0
+      - median:
+          window_size: 15
+          send_every: 6
+          send_first_at: 3
+      # No valid reading for 10 minutes: report unknown instead of a stale level
+      - timeout: 10min
+    on_value:
+      - component.update: salt_level
+
+  # Salt level in %, this is the entity you select in Salt Monitor
+  - platform: template
+    name: "Salt Level"
+    id: salt_level
+    unit_of_measurement: "%"
+    state_class: measurement
+    icon: mdi:shaker-outline
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      float d = id(salt_distance).state;
+      float full = id(full_cm).state;
+      float empty = id(empty_cm).state;
+      if (isnan(d) || isnan(full) || isnan(empty) || empty <= full) return NAN;
+      float pct = (empty - d) * 100.0 / (empty - full);
+      if (pct > 100) pct = 100;
+      if (pct < 0) pct = 0;
+      return pct;
+
+button:
+  # Calibration: fill the tank, close the lid, wait a few minutes, press "Full".
+  # Do the same for "Empty" at the lowest useful salt level.
+  - platform: template
+    name: "Set Current Distance as Full"
+    entity_category: config
+    icon: mdi:arrow-collapse-up
+    on_press:
+      - if:
+          condition:
+            lambda: 'return !isnan(id(salt_distance).state);'
+          then:
+            - number.set:
+                id: full_cm
+                value: !lambda 'return roundf(id(salt_distance).state * 2.0f) / 2.0f;'
+
+  - platform: template
+    name: "Set Current Distance as Empty"
+    entity_category: config
+    icon: mdi:arrow-collapse-down
+    on_press:
+      - if:
+          condition:
+            lambda: 'return !isnan(id(salt_distance).state);'
+          then:
+            - number.set:
+                id: empty_cm
+                value: !lambda 'return roundf(id(salt_distance).state * 2.0f) / 2.0f;'

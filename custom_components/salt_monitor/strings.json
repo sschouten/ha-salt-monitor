@@ -3,23 +3,19 @@
     "step": {
       "user": {
         "title": "Salt Monitor",
-        "description": "Pick the sensor that reports the salt level of your water softener as a percentage (0 to 100). Salt Monitor learns the usage and forecasts when to refill.",
+        "description": "Pick the sensor that reports the salt level of your water softener as a percentage (0 to 100). Salt Monitor learns the usage and forecasts when to refill. Everything else is optional and can be set later under Configure.",
         "data": {
           "name": "Name",
           "level_entity": "Salt level sensor (%)",
-          "notify_action": "Notification action",
-          "notify_target": "Notification target",
-          "notify_action_2": "Second notification action (optional)",
-          "notify_target_2": "Second notification target"
+          "notify_targets": "Send notifications to"
         },
         "data_description": {
-          "notify_action": "Pick an action from the list or type one, for example whatsapp.send_message or notify.mobile_app_phone.",
-          "notify_target": "Type a WhatsApp group id, or pick a notify entity when using notify.send_message. Leave empty for notify.mobile_app_*."
+          "notify_targets": "Pick one or more. To send through another action, type the action followed by its target, for example: whatsapp.send_message 1203630000000@g.us"
         }
       }
     },
     "error": {
-      "invalid_action": "Use the format domain.action, for example notify.mobile_app_phone"
+      "invalid_target": "Each entry must start with domain.action, for example notify.mobile_app_phone"
     },
     "abort": {
       "already_configured": "This salt level sensor is already monitored"
@@ -33,55 +29,70 @@
           "notifications": {
             "name": "Notifications",
             "data": {
-              "notify_action": "Notification action",
-              "notify_target": "Notification target",
-              "notify_action_2": "Second notification action (optional)",
-              "notify_target_2": "Second notification target",
-              "notify_forecast": "Notify ahead of time when salt will be low soon",
+              "notify_targets": "Send notifications to",
+              "notify_forecast": "Warn ahead of time that salt will be low soon",
               "notify_low": "Notify when salt is low",
+              "remind_days": "Remind again while salt stays low, every",
               "notify_empty": "Notify when the tank is (almost) empty",
               "notify_refill": "Notify when a refill is detected",
+              "notify_bridge": "Notify on a possible salt bridge",
               "notify_health": "Notify when the level sensor is unreachable",
-              "remind_days": "Remind again while salt stays low, every"
+              "notify_monthly": "Send a monthly summary"
             },
             "data_description": {
-              "notify_target": "Type a WhatsApp group id, or pick a notify entity when using notify.send_message. Leave empty for notify.mobile_app_*.",
-              "remind_days": "0 turns the reminder off.",
-              "notify_action": "Pick an action from the list or type one, for example whatsapp.send_message or notify.mobile_app_phone."
+              "notify_targets": "Pick one or more. To send through another action, type the action followed by its target, for example: whatsapp.send_message 1203630000000@g.us",
+              "remind_days": "0 turns the reminder off."
             }
           },
-          "forecast": {
-            "name": "Forecast",
+          "salt": {
+            "name": "Kilograms and cost",
             "data": {
-              "min_days": "Days of data needed before forecasting",
-              "history_days": "Maximum days of history used",
+              "capacity_kg": "Salt in a full tank",
+              "bag_kg": "Weight of one bag",
+              "bag_price": "Price of one bag"
+            },
+            "data_description": {
+              "capacity_kg": "Kilograms of salt between your empty (0 %) and full (100 %) level. 0 hides everything in kilograms.",
+              "bag_price": "0 hides the cost."
+            }
+          },
+          "extras": {
+            "name": "Water meter, presence and shopping list",
+            "data": {
+              "water_entity": "Water meter",
+              "bridge_liters": "Water used without the salt level dropping",
+              "presence_entity": "Who is home",
+              "todo_entity": "To-do list for the shopping reminder",
+              "todo_item": "Text of the shopping item"
+            },
+            "data_description": {
+              "water_entity": "Enables salt bridge detection and salt usage per m³ of water.",
+              "bridge_liters": "After this much water with no drop in salt you get a salt bridge warning. 0 turns it off.",
+              "presence_entity": "When nobody is home for more than a day the forecast pauses and reminders wait.",
+              "todo_entity": "An item is added once per fill, when the early warning or the low alert fires."
+            }
+          },
+          "advanced": {
+            "name": "Advanced",
+            "data": {
               "warn_days": "Warn this many days before salt is low",
-              "empty_level": "Level that counts as empty"
-            }
-          },
-          "refill": {
-            "name": "Refill detection",
-            "data": {
+              "min_days": "Days of data needed before forecasting",
+              "empty_level": "Level that counts as empty",
               "refill_jump": "Rise that counts as a refill",
+              "refill_confirm": "Minutes a rise must last to count as a refill",
               "smoothing_samples": "Readings used for smoothing",
-              "refill_confirm": "Minutes a rise must last to count as a refill"
+              "health_grace": "Minutes unreachable before alerting"
             },
             "data_description": {
-              "smoothing_samples": "The level is the median of this many readings, which removes outliers. Use 1 for sensors that update rarely.",
-              "refill_confirm": "Keeps an open lid or a shifted salt surface from counting as a refill. 0 confirms at once."
-            }
-          },
-          "health": {
-            "name": "Sensor health",
-            "data": {
-              "health_grace": "Minutes unreachable before alerting"
+              "refill_confirm": "Keeps an open lid or a shifted salt surface from counting as a refill. 0 confirms at once.",
+              "smoothing_samples": "The level is the median of this many readings, which removes outliers. Use 1 for sensors that update rarely."
             }
           }
         }
       }
     },
     "error": {
-      "invalid_action": "Use the format domain.action, for example notify.mobile_app_phone"
+      "invalid_target": "Each entry must start with domain.action, for example notify.mobile_app_phone"
     }
   },
   "entity": {
@@ -90,22 +101,46 @@
         "name": "Salt level"
       },
       "status": {
-        "name": "Salt status"
+        "name": "Salt status",
+        "state": {
+          "good": "Good",
+          "low": "Low salt",
+          "salt_bridge": "Possible salt bridge",
+          "sensor_fault": "Sensor fault",
+          "initializing": "Starting"
+        }
       },
       "days_until_low": {
-        "name": "Estimated days until low salt"
+        "name": "Days until low salt"
       },
       "days_until_empty": {
-        "name": "Estimated days until empty"
+        "name": "Days until empty"
       },
       "expected_low_date": {
-        "name": "Expected low salt date"
+        "name": "Refill around"
       },
       "usage_per_day": {
         "name": "Salt usage per day"
       },
       "forecast_status": {
-        "name": "Forecast status"
+        "name": "Forecast",
+        "state": {
+          "available": "Available",
+          "learning": "Learning",
+          "low": "Low salt",
+          "insufficient_change": "Too little usage",
+          "confirming_refill": "Checking refill",
+          "waiting": "Waiting for reading",
+          "paused": "Paused (away)"
+        }
+      },
+      "forecast_confidence": {
+        "name": "Forecast confidence",
+        "state": {
+          "low": "Low",
+          "medium": "Medium",
+          "high": "High"
+        }
       },
       "forecast_details": {
         "name": "Forecast details"
@@ -122,8 +157,23 @@
       "samples": {
         "name": "Forecast samples"
       },
-      "forecast_confidence": {
-        "name": "Forecast confidence"
+      "remaining": {
+        "name": "Salt remaining"
+      },
+      "usage_per_month": {
+        "name": "Salt usage per month"
+      },
+      "bags_needed": {
+        "name": "Bags that fit"
+      },
+      "yearly_cost": {
+        "name": "Salt cost per year"
+      },
+      "water_since_level_drop": {
+        "name": "Water since salt dropped"
+      },
+      "usage_per_m3": {
+        "name": "Salt usage per m³ water"
       }
     },
     "binary_sensor": {
@@ -132,6 +182,9 @@
       },
       "sensor_problem": {
         "name": "Level sensor problem"
+      },
+      "salt_bridge": {
+        "name": "Salt bridge"
       }
     },
     "number": {

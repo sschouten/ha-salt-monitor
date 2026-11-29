@@ -1,6 +1,11 @@
-# Single card. Edit dashboard → Add card → search "Salt Monitor", or choose
-# Manual and paste this. The card comes with the integration.
+# The Salt Monitor card comes with the integration. Edit a dashboard, choose
+# Add card and search for "Salt Monitor", or choose Manual and paste one of these.
+
+# Everything in one card: level, forecast, chart, refills and settings.
 type: custom:salt-monitor-card
-show_details: true
-show_refill_button: false
-compact: false
+layout: full
+
+# A small card on your main dashboard that opens the full one when tapped:
+# type: custom:salt-monitor-card
+# layout: compact
+# navigation_path: /my-dashboard/salt

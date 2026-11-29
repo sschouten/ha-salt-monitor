@@ -8,28 +8,32 @@ from pytest_homeassistant_custom_component.common import (
 )
 
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 
 from custom_components.salt_monitor.const import DOMAIN
 
 LEVEL = "sensor.salt_level"
+WATER = "sensor.watermeter_stand"
 ATTRS = {"unit_of_measurement": "%"}
+WATER_ATTRS = {"unit_of_measurement": "m³", "device_class": "water"}
+TARGETS = ["whatsapp.send_message 123@g.us", "notify.mobile_app_phone"]
 
 
-async def _setup(hass: HomeAssistant, level="90", options=None):
+async def _setup(hass: HomeAssistant, level="90", options=None, version=2, data=None):
     hass.states.async_set(LEVEL, level, ATTRS)
     entry = MockConfigEntry(
         domain=DOMAIN,
         title="Salt Monitor",
-        data={
-            "name": "Salt Monitor",
-            "level_entity": LEVEL,
-            "notify_action": "whatsapp.send_message",
-            "notify_target": "123@g.us",
-            "notify_action_2": "notify.mobile_app_phone",
-            "notify_target_2": "",
+        version=version,
+        data=data
+        or {"name": "Salt Monitor", "level_entity": LEVEL, "notify_targets": TARGETS},
+        options={
+            "smoothing_samples": 1,
+            "refill_confirm": 0,
+            "notify_monthly": False,
+            **(options or {}),
         },
-        options={"smoothing_samples": 1, "refill_confirm": 0, **(options or {})},
         unique_id=LEVEL,
     )
     entry.add_to_hass(hass)
@@ -38,11 +42,17 @@ async def _setup(hass: HomeAssistant, level="90", options=None):
     return entry
 
 
+def _mock_notify(hass):
+    return (
+        async_mock_service(hass, "whatsapp", "send_message"),
+        async_mock_service(hass, "notify", "mobile_app_phone"),
+    )
+
+
 async def _feed(hass, freezer: FrozenDateTimeFactory, days: float, start: float, per_day: float):
     """Advance in 1 hour steps while the level drops."""
     level = start
-    steps = int(days * 24)
-    for _ in range(steps):
+    for _ in range(int(days * 24)):
         freezer.tick(timedelta(hours=1))
         level -= per_day / 24
         hass.states.async_set(LEVEL, f"{level:.2f}", ATTRS)
@@ -51,36 +61,67 @@ async def _feed(hass, freezer: FrozenDateTimeFactory, days: float, start: float,
     return level
 
 
+async def _hours(hass, freezer, hours, step_minutes=60):
+    for _ in range(int(hours * 60 / step_minutes)):
+        freezer.tick(timedelta(minutes=step_minutes))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+
+
 def _state(hass, key, platform="sensor"):
     return hass.states.get(f"{platform}.salt_monitor_{key}")
 
 
-async def test_setup_creates_card_entities(hass: HomeAssistant):
+def _monitor(hass):
+    return hass.config_entries.async_entries(DOMAIN)[0].runtime_data
+
+
+async def test_setup_and_default_entities(hass: HomeAssistant):
     await _setup(hass)
     assert float(_state(hass, "level").state) == 90
-    assert _state(hass, "status").state == "Good"
-    assert _state(hass, "forecast_status").state == "Learning"
-    assert _state(hass, "forecast_details").state == "0 of 7 days collected"
+    assert _state(hass, "status").state == "good"
+    forecast = _state(hass, "forecast_status")
+    assert forecast.state == "learning"
+    assert forecast.attributes["days_collected"] == 0
+    assert forecast.attributes["days_needed"] == 7
+    assert forecast.attributes["detail_text"] == "0 of 7 days collected"
     assert _state(hass, "days_until_low").state == "unknown"
     assert _state(hass, "low_threshold", "number").state == "20.0"
     assert _state(hass, "low_salt", "binary_sensor").state == "off"
+    # Less used entities are off by default; optional ones are absent.
+    registry = er.async_get(hass)
+    for key in ("days_until_empty", "forecast_confidence", "forecast_details", "samples"):
+        assert registry.async_get(f"sensor.salt_monitor_{key}").disabled
+        assert _state(hass, key) is None
+    assert registry.async_get("sensor.salt_monitor_remaining") is None
+    assert registry.async_get("binary_sensor.salt_monitor_salt_bridge") is None
+
+
+async def test_dutch_texts(hass: HomeAssistant):
+    hass.config.language = "nl"
+    await _setup(hass)
+    assert _state(hass, "forecast_status").attributes["detail_text"] == "0 van 7 dagen verzameld"
 
 
 async def test_forecast_after_learning(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
     await _setup(hass)
     level = await _feed(hass, freezer, 10, 90, 2)
     assert round(level) == 70
-    assert _state(hass, "forecast_status").state == "Available"
-    assert abs(float(_state(hass, "days_until_low").state) - 25) < 1
+    forecast = _state(hass, "forecast_status")
+    assert forecast.state == "available"
+    assert forecast.attributes["confidence"] == "medium"
+    assert forecast.attributes["detail_text"].startswith("Based on 1")
+    low = _state(hass, "days_until_low")
+    assert abs(float(low.state) - 25) < 1
+    assert abs(low.attributes["days_until_empty"] - 35) < 1
     assert abs(float(_state(hass, "usage_per_day").state) - 2) < 0.05
     assert _state(hass, "expected_low_date").state not in ("unknown", "unavailable")
 
 
-async def test_forecast_warning_sent_once_to_both_channels(
+async def test_forecast_warning_sent_once_to_every_target(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ):
-    whatsapp = async_mock_service(hass, "whatsapp", "send_message")
-    mobile = async_mock_service(hass, "notify", "mobile_app_phone")
+    whatsapp, mobile = _mock_notify(hass)
     await _setup(hass, level="50")
     await _feed(hass, freezer, 10, 50, 2)  # 30 %, 5 days until 20 %
     assert len(whatsapp) == 1
@@ -90,20 +131,39 @@ async def test_forecast_warning_sent_once_to_both_channels(
     assert "target" not in mobile[0].data
 
 
+async def test_notify_entity_target(hass: HomeAssistant):
+    """A notify entity is addressed through notify.send_message."""
+    calls = async_mock_service(hass, "notify", "send_message")
+    hass.states.async_set("notify.living_room", "unknown")
+    await _setup(
+        hass,
+        level="30",
+        data={"name": "Salt Monitor", "level_entity": LEVEL, "notify_targets": ["notify.living_room"]},
+        options={"notify_forecast": False},
+    )
+    hass.states.async_set(LEVEL, "19", ATTRS)
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    assert calls[0].data["entity_id"] in ("notify.living_room", ["notify.living_room"])
+
+
 async def test_low_and_empty_alerts(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
-    calls = async_mock_service(hass, "whatsapp", "send_message")
-    async_mock_service(hass, "notify", "mobile_app_phone")
+    calls, mobile = _mock_notify(hass)
     events = []
     hass.bus.async_listen("salt_monitor_alert", lambda e: events.append(e.data["type"]))
     await _setup(hass, level="30", options={"notify_forecast": False})
 
     hass.states.async_set(LEVEL, "19", ATTRS)
     await hass.async_block_till_done()
-    assert _state(hass, "status").state == "Low Salt"
-    assert _state(hass, "forecast_status").state == "Low Salt"
+    assert _state(hass, "status").state == "low"
+    assert _state(hass, "forecast_status").state == "low"
     assert float(_state(hass, "days_until_low").state) == 0
     assert _state(hass, "low_salt", "binary_sensor").state == "on"
     assert len(calls) == 1
+    # The phone gets a button to confirm the refill.
+    action = mobile[0].data["data"]["actions"][0]
+    assert action["action"].startswith("SALT_MONITOR_REFILLED_")
+    assert action["title"] == "Refilled"
 
     hass.states.async_set(LEVEL, "18", ATTRS)
     await hass.async_block_till_done()
@@ -115,11 +175,22 @@ async def test_low_and_empty_alerts(hass: HomeAssistant, freezer: FrozenDateTime
     assert events == ["low", "empty"]
 
 
+async def test_notification_button_marks_refill(hass: HomeAssistant):
+    _mock_notify(hass)
+    await _setup(hass, level="19")
+    action = _monitor(hass).mobile_action
+    hass.bus.async_fire("mobile_app_notification_action", {"action": "SOMETHING_ELSE"})
+    await hass.async_block_till_done()
+    assert _state(hass, "last_refill").state == "unknown"
+    hass.bus.async_fire("mobile_app_notification_action", {"action": action})
+    await hass.async_block_till_done()
+    assert _state(hass, "last_refill").attributes["manual"] is True
+
+
 async def test_refill_detected_and_forecast_reuses_previous_rate(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ):
-    calls = async_mock_service(hass, "whatsapp", "send_message")
-    async_mock_service(hass, "notify", "mobile_app_phone")
+    calls, _ = _mock_notify(hass)
     await _setup(hass, options={"notify_forecast": False})
     await _feed(hass, freezer, 10, 90, 2)
 
@@ -128,67 +199,130 @@ async def test_refill_detected_and_forecast_reuses_previous_rate(
     await hass.async_block_till_done()
 
     refill = _state(hass, "last_refill")
-    assert refill.state not in ("unknown", "unavailable")
     assert abs(refill.attributes["added"] - 30) <= 1
     assert refill.attributes["manual"] is False
     assert len(calls) == 1
-    # New cycle: previous usage (2 %/day) gives a forecast straight away.
-    assert _state(hass, "forecast_status").state == "Available"
+    forecast = _state(hass, "forecast_status")
+    assert forecast.state == "available"
+    assert forecast.attributes["basis"] == "previous_cycle"
+    assert forecast.attributes["confidence"] == "low"
     assert abs(float(_state(hass, "days_until_low").state) - 40) < 1.5
+    assert abs(_state(hass, "usage_per_day").attributes["learned_usage"] - 2) < 0.1
 
 
 async def test_outlier_does_not_count_as_refill(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ):
     await _setup(hass, level="50", options={"smoothing_samples": 5})
-    for value in ("50", "50", "50", "50", "50"):
+    for _ in range(5):
         freezer.tick(timedelta(minutes=1))
-        hass.states.async_set(LEVEL, value, {**ATTRS, "n": dt_util.utcnow().isoformat()})
+        hass.states.async_set(LEVEL, "50", ATTRS)
         await hass.async_block_till_done()
 
     freezer.tick(timedelta(minutes=1))
     hass.states.async_set(LEVEL, "95", ATTRS)  # one spike
     await hass.async_block_till_done()
     assert _state(hass, "last_refill").state == "unknown"
-    assert _state(hass, "forecast_status").state == "Confirming Refill"
+    assert _state(hass, "forecast_status").state == "confirming_refill"
     assert float(_state(hass, "level").state) == 50
 
     freezer.tick(timedelta(minutes=1))
     hass.states.async_set(LEVEL, "50", ATTRS)
     await hass.async_block_till_done()
     assert _state(hass, "last_refill").state == "unknown"
-    assert _state(hass, "forecast_status").state == "Learning"
+    assert _state(hass, "forecast_status").state == "learning"
+
+
+async def test_refill_to_constant_value_is_confirmed(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    """A tank filled to 100 % keeps reporting the same value; that must still confirm."""
+    _mock_notify(hass)
+    await _setup(hass, level="40", options={"smoothing_samples": 5})
+    for _ in range(5):
+        freezer.tick(timedelta(minutes=1))
+        hass.states.async_set(LEVEL, "40", ATTRS)
+        await hass.async_block_till_done()
+    for _ in range(2):
+        freezer.tick(timedelta(minutes=1))
+        hass.states.async_set(LEVEL, "100", ATTRS)
+        await hass.async_block_till_done()
+    assert _state(hass, "forecast_status").state == "confirming_refill"
+    freezer.tick(timedelta(minutes=1))
+    hass.states.async_set(LEVEL, "100", ATTRS)
+    await hass.async_block_till_done()
+    assert _state(hass, "last_refill").attributes["added"] == 60
+    assert float(_state(hass, "level").state) == 100
+
+
+async def test_refill_waits_for_confirmation(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    calls, _ = _mock_notify(hass)
+    await _setup(hass, level="40", options={"refill_confirm": 30})
+    freezer.tick(timedelta(minutes=1))
+    hass.states.async_set(LEVEL, "95", ATTRS)
+    await hass.async_block_till_done()
+    assert _state(hass, "forecast_status").state == "confirming_refill"
+    assert _state(hass, "last_refill").state == "unknown"
+    assert float(_state(hass, "level").state) == 95
+    assert len(calls) == 0
+    await _hours(hass, freezer, 35 / 60, step_minutes=5)
+    assert _state(hass, "last_refill").attributes["added"] == 55
+    assert len(calls) == 1
+
+
+async def test_refill_candidate_is_dropped_when_level_falls_back(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    """An open lid makes the sensor read high for a while; that is not a refill."""
+    calls, _ = _mock_notify(hass)
+    await _setup(hass, level="40", options={"refill_confirm": 30})
+    freezer.tick(timedelta(minutes=1))
+    hass.states.async_set(LEVEL, "95", ATTRS)
+    await hass.async_block_till_done()
+    freezer.tick(timedelta(minutes=10))
+    hass.states.async_set(LEVEL, "41", ATTRS)
+    await hass.async_block_till_done()
+    assert _state(hass, "forecast_status").state == "learning"
+    await _hours(hass, freezer, 40 / 60, step_minutes=5)
+    assert _state(hass, "last_refill").state == "unknown"
+    assert len(calls) == 0
+
+
+async def test_low_reminder_repeats(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    calls, _ = _mock_notify(hass)
+    await _setup(hass, level="30", options={"notify_forecast": False, "remind_days": 3})
+    hass.states.async_set(LEVEL, "18", ATTRS)
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    await _hours(hass, freezer, 7 * 24)
+    assert len(calls) == 3  # first alert, then after 3 and 6 days
+    assert "6" in calls[-1].data["message"]
 
 
 async def test_sensor_unreachable_and_recovered(
     hass: HomeAssistant, freezer: FrozenDateTimeFactory
 ):
-    calls = async_mock_service(hass, "whatsapp", "send_message")
-    async_mock_service(hass, "notify", "mobile_app_phone")
+    calls, _ = _mock_notify(hass)
     await _setup(hass)
-
     hass.states.async_set(LEVEL, "unavailable")
     await hass.async_block_till_done()
     assert float(_state(hass, "level").state) == 90  # still within grace
     assert len(calls) == 0
-
     freezer.tick(timedelta(minutes=36))
     async_fire_time_changed(hass, dt_util.utcnow())
     await hass.async_block_till_done()
-    assert _state(hass, "status").state == "Sensor Fault"
+    assert _state(hass, "status").state == "sensor_fault"
     assert _state(hass, "level").state == "unknown"
     assert _state(hass, "sensor_problem", "binary_sensor").state == "on"
     assert len(calls) == 1
-
     hass.states.async_set(LEVEL, "89", ATTRS)
     await hass.async_block_till_done()
-    assert _state(hass, "status").state == "Good"
+    assert _state(hass, "status").state == "good"
     assert len(calls) == 2
 
 
 async def test_threshold_number_and_manual_refill(hass: HomeAssistant):
-    async_mock_service(hass, "whatsapp", "send_message")
-    async_mock_service(hass, "notify", "mobile_app_phone")
+    _mock_notify(hass)
     await _setup(hass, level="30")
     await hass.services.async_call(
         "number",
@@ -197,8 +331,7 @@ async def test_threshold_number_and_manual_refill(hass: HomeAssistant):
         blocking=True,
     )
     await hass.async_block_till_done()
-    assert _state(hass, "status").state == "Low Salt"
-
+    assert _state(hass, "status").state == "low"
     await hass.services.async_call(
         "button", "press", {"entity_id": "button.salt_monitor_mark_refilled"}, blocking=True
     )
@@ -211,50 +344,8 @@ async def test_state_survives_reload(hass: HomeAssistant, freezer: FrozenDateTim
     await _feed(hass, freezer, 10, 90, 2)
     assert await hass.config_entries.async_reload(entry.entry_id)
     await hass.async_block_till_done()
-    assert _state(hass, "forecast_status").state == "Available"
+    assert _state(hass, "forecast_status").state == "available"
     assert abs(float(_state(hass, "days_until_low").state) - 25) < 1
-
-
-async def test_config_flow(hass: HomeAssistant):
-    hass.states.async_set(LEVEL, "80", ATTRS)
-    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
-    assert result["type"] == "form"
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {"name": "Salt Monitor", "level_entity": LEVEL, "notify_action": "bad"},
-    )
-    assert result["errors"] == {"notify_action": "invalid_action"}
-    result = await hass.config_entries.flow.async_configure(
-        result["flow_id"],
-        {"name": "Salt Monitor", "level_entity": LEVEL, "notify_action": "notify.notify"},
-    )
-    assert result["type"] == "create_entry"
-    assert result["data"]["notify_action_2"] == ""
-
-
-async def test_refill_to_constant_value_is_confirmed(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-):
-    """A tank filled to 100 % keeps reporting the same value; that must still confirm."""
-    async_mock_service(hass, "whatsapp", "send_message")
-    async_mock_service(hass, "notify", "mobile_app_phone")
-    await _setup(hass, level="40", options={"smoothing_samples": 5})
-    for _ in range(5):
-        freezer.tick(timedelta(minutes=1))
-        hass.states.async_set(LEVEL, "40", ATTRS)  # unchanged: reported, not changed
-        await hass.async_block_till_done()
-
-    for _ in range(2):
-        freezer.tick(timedelta(minutes=1))
-        hass.states.async_set(LEVEL, "100", ATTRS)
-        await hass.async_block_till_done()
-    assert _state(hass, "forecast_status").state == "Confirming Refill"
-
-    freezer.tick(timedelta(minutes=1))
-    hass.states.async_set(LEVEL, "100", ATTRS)
-    await hass.async_block_till_done()
-    assert _state(hass, "last_refill").attributes["added"] == 60
-    assert float(_state(hass, "level").state) == 100
 
 
 async def test_noisy_stepwise_usage(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
@@ -262,8 +353,7 @@ async def test_noisy_stepwise_usage(hass: HomeAssistant, freezer: FrozenDateTime
     import random
 
     rng = random.Random(7)
-    async_mock_service(hass, "whatsapp", "send_message")
-    async_mock_service(hass, "notify", "mobile_app_phone")
+    _mock_notify(hass)
     await _setup(hass, level="90", options={"smoothing_samples": 5, "notify_forecast": False})
     true = 90.0
     for hour in range(24 * 21):
@@ -276,129 +366,229 @@ async def test_noisy_stepwise_usage(hass: HomeAssistant, freezer: FrozenDateTime
             async_fire_time_changed(hass, dt_util.utcnow())
             await hass.async_block_till_done()
     assert _state(hass, "last_refill").state == "unknown"
-    assert _state(hass, "forecast_status").state == "Available"
+    assert _state(hass, "forecast_status").state == "available"
     usage = float(_state(hass, "usage_per_day").state)
     assert 1.2 < usage < 1.8, usage
     expected = (true - 20) / 1.5
     assert abs(float(_state(hass, "days_until_low").state) - expected) < 6
 
 
-async def test_refill_waits_for_confirmation(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
-    calls = async_mock_service(hass, "whatsapp", "send_message")
-    async_mock_service(hass, "notify", "mobile_app_phone")
-    await _setup(hass, level="40", options={"refill_confirm": 30})
+# ----------------------------------------------------------------- kilograms
+async def test_kilograms_bags_and_cost(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    calls, _ = _mock_notify(hass)
+    await _setup(
+        hass,
+        level="90",
+        options={"capacity_kg": 50, "bag_kg": 10, "bag_price": 8, "notify_forecast": False},
+    )
+    await _feed(hass, freezer, 10, 90, 2)  # 70 %
+    assert abs(float(_state(hass, "remaining").state) - 35) < 0.6
+    assert _state(hass, "bags_needed").state == "1"  # 15 kg of room, 10 kg bags
+    monthly = float(_state(hass, "usage_per_month").state)
+    assert abs(monthly - 2 / 100 * 50 * 30.4) < 1
+    assert abs(float(_state(hass, "yearly_cost").state) - monthly * 12 / 10 * 8) < 3
+    attrs = _state(hass, "level").attributes
+    assert attrs["capacity_kg"] == 50 and attrs["bags_needed"] == 1
 
-    freezer.tick(timedelta(minutes=1))
-    hass.states.async_set(LEVEL, "95", ATTRS)
-    await hass.async_block_till_done()
-    assert _state(hass, "forecast_status").state == "Confirming Refill"
-    assert _state(hass, "forecast_details").state == "Checking possible refill"
-    assert _state(hass, "last_refill").state == "unknown"
-    assert float(_state(hass, "level").state) == 95
-    assert len(calls) == 0
-
-    for _ in range(7):
-        freezer.tick(timedelta(minutes=5))
-        async_fire_time_changed(hass, dt_util.utcnow())
-        await hass.async_block_till_done()
-    assert _state(hass, "last_refill").attributes["added"] == 55
-    assert len(calls) == 1
-
-
-async def test_refill_candidate_is_dropped_when_level_falls_back(
-    hass: HomeAssistant, freezer: FrozenDateTimeFactory
-):
-    """An open lid makes the sensor read high for a while; that is not a refill."""
-    calls = async_mock_service(hass, "whatsapp", "send_message")
-    async_mock_service(hass, "notify", "mobile_app_phone")
-    await _setup(hass, level="40", options={"refill_confirm": 30})
-
-    freezer.tick(timedelta(minutes=1))
-    hass.states.async_set(LEVEL, "95", ATTRS)
-    await hass.async_block_till_done()
-    assert _state(hass, "forecast_status").state == "Confirming Refill"
-
-    freezer.tick(timedelta(minutes=10))
-    hass.states.async_set(LEVEL, "41", ATTRS)
-    await hass.async_block_till_done()
-    assert _state(hass, "forecast_status").state == "Learning"
-
-    for _ in range(8):
-        freezer.tick(timedelta(minutes=5))
-        async_fire_time_changed(hass, dt_util.utcnow())
-        await hass.async_block_till_done()
-    assert _state(hass, "last_refill").state == "unknown"
-    assert len(calls) == 0
-
-
-async def test_low_reminder_repeats(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
-    calls = async_mock_service(hass, "whatsapp", "send_message")
-    async_mock_service(hass, "notify", "mobile_app_phone")
-    await _setup(hass, level="30", options={"notify_forecast": False, "remind_days": 3})
-    hass.states.async_set(LEVEL, "18", ATTRS)
-    await hass.async_block_till_done()
-    assert len(calls) == 1
-
-    for _ in range(7 * 24):
-        freezer.tick(timedelta(hours=1))
-        async_fire_time_changed(hass, dt_util.utcnow())
-        await hass.async_block_till_done()
-    assert len(calls) == 3  # first alert, then after 3 and 6 days
-    assert "6" in calls[-1].data["message"]
-
-
-async def test_second_cycle_learns_from_first(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
-    async_mock_service(hass, "whatsapp", "send_message")
-    async_mock_service(hass, "notify", "mobile_app_phone")
-    await _setup(hass, options={"notify_forecast": False})
-    await _feed(hass, freezer, 10, 90, 2)
     freezer.tick(timedelta(minutes=10))
     hass.states.async_set(LEVEL, "100", ATTRS)
     await hass.async_block_till_done()
-    usage = _state(hass, "usage_per_day")
-    assert usage.attributes["basis"] == "previous_cycle"
-    assert abs(usage.attributes["learned_usage"] - 2) < 0.1
-    assert _state(hass, "forecast_details").state == "Based on previous refill cycle"
-    assert _state(hass, "forecast_confidence").state == "Low"
+    assert abs(_state(hass, "last_refill").attributes["added_kg"] - 15) < 0.6
+    assert "15 kg" in calls[-1].data["message"]
 
 
-async def test_notification_dropdown_lists_known_actions(hass: HomeAssistant):
-    async_mock_service(hass, "whatsapp", "send_message")
-    async_mock_service(hass, "notify", "mobile_app_phone")
+# --------------------------------------------------------------- salt bridge
+async def test_salt_bridge_detected_from_water_usage(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    calls, _ = _mock_notify(hass)
+    hass.states.async_set(WATER, "100.000", WATER_ATTRS)
+    await _setup(
+        hass,
+        level="60",
+        options={"water_entity": WATER, "bridge_liters": 4000, "notify_forecast": False},
+    )
+    assert _state(hass, "salt_bridge", "binary_sensor").state == "off"
+
+    # 3 m3 of water, salt drops 4 points: normal, counter restarts.
+    hass.states.async_set(WATER, "103.000", WATER_ATTRS)
+    hass.states.async_set(LEVEL, "56", ATTRS)
+    await hass.async_block_till_done()
+    assert float(_state(hass, "water_since_level_drop").state) == 0
+    assert abs(float(_state(hass, "usage_per_m3").state) - 4 / 3) < 0.01
+
+    # 4.5 m3 more and the level does not move: bridge.
+    hass.states.async_set(WATER, "107.500", WATER_ATTRS)
+    await hass.async_block_till_done()
+    assert float(_state(hass, "water_since_level_drop").state) == 4500
+    assert _state(hass, "salt_bridge", "binary_sensor").state == "on"
+    assert _state(hass, "status").state == "salt_bridge"
+    assert len(calls) == 1 and "4500" in calls[0].data["message"]
+
+    hass.states.async_set(WATER, "108.000", WATER_ATTRS)
+    await hass.async_block_till_done()
+    assert len(calls) == 1  # once
+
+    hass.states.async_set(LEVEL, "53", ATTRS)  # salt moves again
+    await hass.async_block_till_done()
+    assert _state(hass, "salt_bridge", "binary_sensor").state == "off"
+    assert _state(hass, "status").state == "good"
+
+
+# ------------------------------------------------------------------ vacation
+async def test_vacation_pauses_forecast_clock(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    _mock_notify(hass)
+    hass.states.async_set("person.steven", "home")
+    await _setup(
+        hass, options={"presence_entity": "person.steven", "notify_forecast": False}
+    )
+    level = await _feed(hass, freezer, 8, 90, 2)
+    before = float(_state(hass, "usage_per_day").state)
+    assert abs(before - 2) < 0.05
+
+    # Ten days away: no usage, the level stays where it is.
+    hass.states.async_set("person.steven", "not_home")
+    await _hours(hass, freezer, 30)
+    forecast = _state(hass, "forecast_status")
+    assert forecast.state == "paused"
+    assert forecast.attributes["on_vacation"] is True
+    assert _state(hass, "days_until_low").state == "unknown"
+    await _hours(hass, freezer, 9 * 24)
+
+    hass.states.async_set("person.steven", "home")
+    await hass.async_block_till_done()
+    await _feed(hass, freezer, 3, level, 2)
+    # Without the pause the flat ten days would drag the usage far below 2.
+    assert abs(float(_state(hass, "usage_per_day").state) - 2) < 0.15
+    assert _state(hass, "forecast_status").state == "available"
+
+
+# ------------------------------------------------------------- shopping list
+async def test_shopping_item_added_once_per_fill(hass: HomeAssistant):
+    _mock_notify(hass)
+    todo = async_mock_service(hass, "todo", "add_item")
+    hass.states.async_set("todo.boodschappen", "0")
+    await _setup(
+        hass, level="30", options={"todo_entity": "todo.boodschappen", "notify_forecast": False}
+    )
+    hass.states.async_set(LEVEL, "19", ATTRS)
+    await hass.async_block_till_done()
+    hass.states.async_set(LEVEL, "4", ATTRS)
+    await hass.async_block_till_done()
+    assert len(todo) == 1
+    assert todo[0].data["item"] == "Buy softener salt"
+    assert todo[0].data["entity_id"] in ("todo.boodschappen", ["todo.boodschappen"])
+
+    hass.states.async_set(LEVEL, "90", ATTRS)  # refill
+    await hass.async_block_till_done()
+    hass.states.async_set(LEVEL, "19", ATTRS)
+    await hass.async_block_till_done()
+    assert len(todo) == 2
+
+
+# ----------------------------------------------------------- monthly summary
+async def test_monthly_summary(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    freezer.move_to("2026-11-20 12:00:00+00:00")
+    calls, _ = _mock_notify(hass)
+    await _setup(
+        hass,
+        level="80",
+        options={
+            "capacity_kg": 50,
+            "notify_monthly": True,
+            "notify_forecast": False,
+            "notify_low": False,
+            "notify_refill": False,
+        },
+    )
+    await _feed(hass, freezer, 5, 80, 2)  # 70 %
+    freezer.tick(timedelta(minutes=10))
+    hass.states.async_set(LEVEL, "100", ATTRS)  # +30
+    await hass.async_block_till_done()
+    await _feed(hass, freezer, 5, 100, 2)  # 90 % on the 30th
+    assert len(calls) == 0
+    await _feed(hass, freezer, 2, 90, 2)  # into December, past 09:00 on the 1st
+    assert len(calls) == 1
+    message = calls[0].data["message"]
+    # 80 + 30 - level at the end of November (about 88) is roughly 22 % used.
+    assert "November" in message and "1 refill" in message
+    assert any(f"{n}% used" in message for n in (20, 21, 22, 23, 24)), message
+    assert "kg" in message
+    await _feed(hass, freezer, 2, 86, 2)
+    assert len(calls) == 1  # once a month
+
+
+# -------------------------------------------------------------- config flow
+async def test_config_flow_suggests_sensor_and_lists_targets(hass: HomeAssistant):
+    _mock_notify(hass)
     async_mock_service(hass, "light", "turn_on")
-    hass.states.async_set("notify.my_notifier", "unknown")
-    hass.states.async_set(LEVEL, "80", ATTRS)
+    hass.states.async_set("notify.living_room", "unknown")
+    hass.states.async_set("sensor.battery", "80", ATTRS)
+    hass.states.async_set("sensor.salt_level_salt_level", "80", ATTRS)
+    hass.states.async_set("sensor.salt_distance", "12", {"unit_of_measurement": "cm"})
 
     result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    assert result["type"] == "form"
     schema = result["data_schema"].schema
-    by_key = {str(key): value for key, value in schema.items()}
-    actions = by_key["notify_action"].config["options"]
-    assert "whatsapp.send_message" in actions
-    assert "notify.mobile_app_phone" in actions
-    assert "light.turn_on" not in actions
-    assert by_key["notify_action"].config["custom_value"] is True
-    assert by_key["notify_target"].config["options"] == ["notify.my_notifier"]
+    keys = {str(key): key for key in schema}
+    assert keys["level_entity"].description["suggested_value"] == "sensor.salt_level_salt_level"
+    options = schema[keys["notify_targets"]].config["options"]
+    assert options == ["notify.living_room", "notify.mobile_app_phone"]
+    assert schema[keys["notify_targets"]].config["multiple"] is True
 
-    # A typed group id that is not in the list is still accepted.
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"],
+        {"name": "Salt Monitor", "level_entity": LEVEL, "notify_targets": ["nonsense"]},
+    )
+    assert result["errors"] == {"notify_targets": "invalid_target"}
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"],
         {
             "name": "Salt Monitor",
             "level_entity": LEVEL,
-            "notify_action": "whatsapp.send_message",
-            "notify_target": "120363@g.us",
-            "notify_action_2": "notify.mobile_app_phone",
+            "notify_targets": ["notify.mobile_app_phone", "whatsapp.send_message 120363@g.us"],
         },
     )
     assert result["type"] == "create_entry"
-    assert result["data"]["notify_target"] == "120363@g.us"
+    assert result["data"]["notify_targets"] == [
+        "notify.mobile_app_phone",
+        "whatsapp.send_message 120363@g.us",
+    ]
 
-    # The options form keeps the typed value selectable.
     entry = hass.config_entries.async_entries(DOMAIN)[0]
     result = await hass.config_entries.options.async_init(entry.entry_id)
     section = {str(k): v for k, v in result["data_schema"].schema.items()}["notifications"]
     fields = {str(k): v for k, v in section.schema.schema.items()}
-    assert "120363@g.us" in fields["notify_target"].config["options"]
+    # A typed target stays selectable.
+    assert "whatsapp.send_message 120363@g.us" in fields["notify_targets"].config["options"]
+
+
+async def test_migration_from_version_1(hass: HomeAssistant):
+    whatsapp, mobile = _mock_notify(hass)
+    entry = await _setup(
+        hass,
+        level="30",
+        version=1,
+        data={
+            "name": "Salt Monitor",
+            "level_entity": LEVEL,
+            "notify_action": "whatsapp.send_message",
+            "notify_target": "120363000000000000@g.us",
+            "notify_action_2": "notify.mobile_app_phone",
+            "notify_target_2": "",
+        },
+        options={"notify_forecast": False},
+    )
+    assert entry.version == 2
+    assert entry.data["notify_targets"] == [
+        "whatsapp.send_message 120363000000000000@g.us",
+        "notify.mobile_app_phone",
+    ]
+    assert "notify_action" not in entry.data
+    hass.states.async_set(LEVEL, "19", ATTRS)
+    await hass.async_block_till_done()
+    assert whatsapp[0].data["target"] == "120363000000000000@g.us"
+    assert len(mobile) == 1
 
 
 async def test_card_is_served_and_registered(hass: HomeAssistant, hass_client):
