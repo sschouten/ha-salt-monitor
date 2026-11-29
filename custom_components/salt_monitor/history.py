@@ -50,8 +50,8 @@ def replay(
 
     for index, (ts, value) in enumerate(points):
         if samples:
-            cutoff = samples[-1][0] - DAY
-            reference = min(s[1] for s in samples if s[0] >= cutoff)
+            # Same rule as the live monitor: a refill is a rise within the hour.
+            reference = samples[-1][1]
             if value - reference >= jump:
                 if index + 1 >= len(points):
                     break  # too fresh to judge; the live monitor takes over

@@ -472,15 +472,12 @@ class SaltMonitor:
         return now.timestamp() - self.paused_total
 
     def _reference(self) -> float | None:
-        """Level before a possible refill: the lowest sample of the last day.
+        """Level before a possible refill: the latest hourly sample.
 
-        Using the lowest value means a refill done in several small steps
-        still adds up to a detectable rise.
+        A refill is a rise within the hour. A level that creeps up over many
+        hours is the sensor or the brine moving, not somebody pouring salt.
         """
-        if not self.samples:
-            return None
-        cutoff = self.samples[-1][0] - DAY
-        return min(s[1] for s in self.samples if s[0] >= cutoff)
+        return self.samples[-1][1] if self.samples else None
 
     def _check_refill(self, now: datetime, stable: float, latest: float) -> bool:
         """Detect a refill; return True when one was registered just now."""
@@ -1138,12 +1135,20 @@ class SaltMonitor:
         self._notify_listeners()
 
     async def async_reset_forecast(self) -> None:
-        """Forget the learned usage and start learning again."""
+        """Forget what was learned and build it up again from the recorded history.
+
+        Refills you entered or that were detected live are kept; refills that
+        came out of an earlier history import are worked out again.
+        """
         now = dt_util.utcnow()
         self.previous_rate = None
         self.samples = []
+        self.refills = [r for r in self.refills if not r.get("imported")]
         self.forecast_notified = False
-        self._add_sample(now)
+        self._trend_key = None
+        await self._async_import_history()
+        if not self.samples:
+            self._add_sample(now)
         self._evaluate(now)
         self._schedule_save()
         self._notify_listeners()

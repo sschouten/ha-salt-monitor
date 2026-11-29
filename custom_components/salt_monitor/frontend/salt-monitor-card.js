@@ -4,7 +4,7 @@
  * by the integration itself, so there is nothing extra to install.
  */
 
-const CARD_VERSION = "0.4.1";
+const CARD_VERSION = "0.4.2";
 const PLATFORM = "salt_monitor";
 const CHART_DAYS = 30;
 const CHART_REFRESH_MS = 30 * 60 * 1000;
@@ -254,6 +254,16 @@ class SaltMonitorCard extends HTMLElement {
   }
 
   connectedCallback() {
+    if (!this._resize && typeof ResizeObserver !== "undefined") {
+      this._resize = new ResizeObserver((entries) => {
+        const width = Math.round(entries[0].contentRect.width);
+        if (width && Math.abs(width - (this._width || 0)) > 8) {
+          this._width = width;
+          if (this._layout === "full") this._render();
+        }
+      });
+      this._resize.observe(this);
+    }
     // The chart needs a history query; only ask for it once the card is on screen.
     if (this._observer || typeof IntersectionObserver === "undefined") {
       this._chartVisible = this._chartVisible || typeof IntersectionObserver === "undefined";
@@ -271,6 +281,10 @@ class SaltMonitorCard extends HTMLElement {
   }
 
   disconnectedCallback() {
+    if (this._resize) {
+      this._resize.disconnect();
+      this._resize = null;
+    }
     if (this._observer) {
       this._observer.disconnect();
       this._observer = null;
@@ -396,12 +410,20 @@ class SaltMonitorCard extends HTMLElement {
       });
   }
 
-  _chartSvg(threshold, level, daysLow) {
+  _chartSvg(threshold, level, daysLow, samples) {
     const t = this._lang;
-    const points = this._chart || [];
+    // Long-term statistics where they exist, the forecast's own samples before that.
+    const stats = this._chart || [];
+    const firstStat = stats.length ? stats[0][0] : Infinity;
+    const earliest = Date.now() - CHART_DAYS * 86400000;
+    const points = (samples || [])
+      .filter((p) => p[0] < firstStat && p[0] >= earliest)
+      .concat(stats);
     if (points.length < 2) return `<div class="empty">${esc(t.no_chart)}</div>`;
-    const width = 320;
-    const height = 120;
+    // Drawn at the real width of the card, so a wide card gets a wide chart
+    // instead of a blown-up one.
+    const width = Math.max(280, Math.round((this._width || 352) - 32));
+    const height = 130;
     const pad = { left: 26, right: 6, top: 6, bottom: 16 };
     const now = Date.now();
     const start = now - CHART_DAYS * 86400000;
@@ -516,14 +538,16 @@ class SaltMonitorCard extends HTMLElement {
       full &&
       latest &&
       !Number.isFinite(latest.bags) &&
+      !latest.imported &&
       latest.added >= 5 &&
       states[ids.bags_added] !== undefined &&
       Date.now() - new Date(latest.time).getTime() < 30 * 86400000;
 
     const signature = JSON.stringify([
       level, threshold, tone, label, forecast, usageText, refillText, this._config, t.title,
-      this._armed, full ? [history, daysLow, levelAttrs, usageAttrs, forecastAttrs,
+      this._armed, full ? [history, daysLow, { ...levelAttrs, chart: (levelAttrs.chart || []).length }, usageAttrs, forecastAttrs,
         warnDays, notifications, askBags, this._bags,
+        this._width,
         this._chart ? [this._chart.length, this._chart[this._chart.length - 1]] : null] : null,
     ]);
     if (signature === this._signature) return;
@@ -658,7 +682,7 @@ class SaltMonitorCard extends HTMLElement {
       </div>
       <div class="section">
         <div class="section-title">${esc(t.h_chart)}</div>
-        ${this._chartSvg(d.threshold, d.level, d.daysLow)}
+        ${this._chartSvg(d.threshold, d.level, d.daysLow, d.levelAttrs.chart)}
       </div>
       <div class="section">
         <div class="section-title">${esc(t.h_history)}</div>
@@ -919,6 +943,7 @@ class SaltMonitorCard extends HTMLElement {
       .stats { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px 12px; }
       .stat-value { font-size: 18px; font-weight: 600; color: var(--primary-text-color); line-height: 1.2; }
       .stat-label { font-size: 12px; color: var(--secondary-text-color); }
+      .chart { width: 100%; height: auto; }
       .chart .grid { stroke: var(--divider-color, rgba(127,127,127,0.25)); stroke-width: 1; }
       .chart .axis { fill: var(--secondary-text-color); font-size: 9px; }
       .chart .line { fill: none; stroke: var(--salt-tone); stroke-width: 2; stroke-linejoin: round; }
