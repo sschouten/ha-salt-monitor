@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.4
+
+- The bags of the last refill can always be entered or corrected under the refill history on the card, also for refills that came from the history import.
+
 ## 0.4.3
 
 - README with screenshots of the card.

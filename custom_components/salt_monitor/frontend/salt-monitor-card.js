@@ -4,7 +4,7 @@
  * by the integration itself, so there is nothing extra to install.
  */
 
-const CARD_VERSION = "0.4.3";
+const CARD_VERSION = "0.4.4";
 const PLATFORM = "salt_monitor";
 const CHART_DAYS = 30;
 const CHART_REFRESH_MS = 30 * 60 * 1000;
@@ -84,6 +84,8 @@ const TEXT = {
     bags_question: (kg) => `How many bags of ${kg} kg did you put in?`,
     bags_hint: "Part of a bag is fine. The tank capacity in kilograms is worked out from this.",
     save: "Save",
+    bags_last: (when, added) => `Bags at the last refill (${when}, +${added}%)`,
+    saved: "Saved",
     test: "Test notification",
     reset: "Reset forecast",
     days_short: "d",
@@ -154,6 +156,8 @@ const TEXT = {
     bags_question: (kg) => `Hoeveel zakken van ${kg} kg heb je erin gedaan?`,
     bags_hint: "Een deel van een zak kan ook. Hieruit wordt de inhoud van de bak in kilo's berekend.",
     save: "Opslaan",
+    bags_last: (when, added) => `Zakken bij de laatste bijvulling (${when}, +${added}%)`,
+    saved: "Opgeslagen",
     test: "Testmelding",
     reset: "Prognose resetten",
     days_short: "d",
@@ -534,6 +538,12 @@ class SaltMonitorCard extends HTMLElement {
     const warnDays = num(states[ids.warn_days]);
     const notifications = text(states[ids.notifications]);
     const latest = history[0];
+    const bagsKey = latest ? `${latest.time}|${latest.bags ?? ""}` : "";
+    if (bagsKey !== this._bagsKey) {
+      this._bagsKey = bagsKey;
+      this._bags = latest && Number.isFinite(latest.bags) ? latest.bags : 1;
+    }
+    const canSetBags = full && !!latest && states[ids.bags_added] !== undefined;
     const askBags =
       full &&
       latest &&
@@ -546,7 +556,7 @@ class SaltMonitorCard extends HTMLElement {
     const signature = JSON.stringify([
       level, threshold, tone, label, forecast, usageText, refillText, this._config, t.title,
       this._armed, full ? [history, daysLow, { ...levelAttrs, chart: (levelAttrs.chart || []).length }, usageAttrs, forecastAttrs,
-        warnDays, notifications, askBags, this._bags,
+        warnDays, notifications, askBags, canSetBags, this._bags,
         this._width,
         this._chart ? [this._chart.length, this._chart[this._chart.length - 1]] : null] : null,
     ]);
@@ -587,7 +597,7 @@ class SaltMonitorCard extends HTMLElement {
       <style>${this._styles()}</style>
       <ha-card class="tone-${tone} layout-${this._layout}">
         ${head}
-        ${full ? this._fullSections(ids, { level, threshold, daysLow, usage, usageAttrs, levelAttrs, forecastAttrs, history, warnDays, notifications, askBags }) : ""}
+        ${full ? this._fullSections(ids, { level, threshold, daysLow, usage, usageAttrs, levelAttrs, forecastAttrs, history, warnDays, notifications, askBags, canSetBags }) : ""}
       </ha-card>`;
 
     this._bind(ids, full, { low_threshold: threshold, warn_days: warnDays ?? 7 });
@@ -690,6 +700,19 @@ class SaltMonitorCard extends HTMLElement {
           rows
             ? `<table><thead><tr><th>${esc(t.col_date)}</th><th>${esc(t.col_from)}</th><th>${esc(t.col_to)}</th><th>${esc(t.col_added)}</th><th>${esc(t.col_lasted)}</th></tr></thead><tbody>${rows}</tbody></table>`
             : `<div class="empty">${esc(t.no_refills)}</div>`
+        }
+        ${
+          d.canSetBags && !d.askBags
+            ? `<div class="threshold bags-row">
+                <span>${esc(t.bags_last(this._date(d.history[0].time, { day: "numeric", month: "short" }), this._fmt(d.history[0].added)))}</span>
+                <span class="stepper">
+                  <button class="bag" type="button" data-bag="-0.25" aria-label="-0.25">−</button>
+                  <strong class="bags">${esc(this._fmt(this._bags, 2))}<small>${esc(this._fmt(this._bags * (d.levelAttrs.bag_kg ?? 25), 1))} kg</small></strong>
+                  <button class="bag" type="button" data-bag="0.25" aria-label="+0.25">+</button>
+                  <button class="action save" type="button"${Number.isFinite(d.history[0].bags) && d.history[0].bags === this._bags ? " disabled" : ""}>${esc(Number.isFinite(d.history[0].bags) && d.history[0].bags === this._bags ? t.saved : t.save)}</button>
+                </span>
+              </div>`
+            : ""
         }
       </div>
       <div class="section">
@@ -986,6 +1009,9 @@ class SaltMonitorCard extends HTMLElement {
         border: 1px solid var(--divider-color, rgba(127,127,127,0.4));
       }
       .save { color: var(--text-primary-color, #fff); background: var(--primary-color); border-color: var(--primary-color); }
+      .save[disabled] { opacity: 0.5; cursor: default; }
+      .bags-row { margin-top: 12px; flex-wrap: wrap; }
+      .bags-row > span:first-child { flex: 1 1 180px; }
       .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
       .more { margin-top: 12px; font-size: 12px; color: var(--secondary-text-color); }
       .missing { padding: 24px 16px; text-align: center; color: var(--secondary-text-color); }
