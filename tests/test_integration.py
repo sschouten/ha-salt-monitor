@@ -851,3 +851,32 @@ async def test_options_suggest_water_meter_and_shopping_list(hass: HomeAssistant
     assert result["type"] == "create_entry"
     assert result["data"]["notify_events"] == ["low"]
     assert result["data"]["water_entity"] == ""
+
+
+async def test_part_of_a_bag_teaches_the_capacity_too(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    """Half a bag on top, marked by hand because it is below the automatic rise."""
+    _mock_notify(hass)
+    await _setup(hass, level="70", options={"notify_forecast": False})
+    await _hours(hass, freezer, 3)
+    hass.states.async_set(LEVEL, "78", ATTRS)  # +8 points, not detected by itself
+    await hass.async_block_till_done()
+    assert _state(hass, "last_refill").state == "unknown"
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.salt_monitor_mark_refilled"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert _state(hass, "last_refill").attributes["added"] == 8
+
+    await hass.services.async_call(
+        "number",
+        "set_value",
+        {"entity_id": "number.salt_monitor_bags_added", "value": 0.5},
+        blocking=True,
+    )
+    await hass.async_block_till_done()
+    entry = hass.config_entries.async_entries(DOMAIN)[0]
+    # 12.5 kg for 8 points: about 156 kg in a full tank.
+    assert entry.options["capacity_kg"] == 156
+    assert _state(hass, "last_refill").attributes["added_kg"] == 12.5
