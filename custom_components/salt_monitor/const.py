@@ -121,7 +121,7 @@ STABLE_MINUTES = 5
 STABLE_BAND = 2.0
 STABLE_READINGS = 3
 # A refill must add at least this much before it is used to learn the capacity
-MIN_LEARN_POINTS = 10.0
+MIN_LEARN_POINTS = 5.0
 HOME_ZONE = "zone.home"
 
 # Entity states (translated through the translation files)

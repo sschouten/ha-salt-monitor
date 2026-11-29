@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+
+- Bags can be entered in quarters, with the kilograms shown, and a top-up of 5 points or more is enough to ask for it and to learn the capacity from.
+
 ## 0.4.0
 
 Faster:

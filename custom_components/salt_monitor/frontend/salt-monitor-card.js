@@ -4,7 +4,7 @@
  * by the integration itself, so there is nothing extra to install.
  */
 
-const CARD_VERSION = "0.4.0";
+const CARD_VERSION = "0.4.1";
 const PLATFORM = "salt_monitor";
 const CHART_DAYS = 30;
 const CHART_REFRESH_MS = 30 * 60 * 1000;
@@ -82,7 +82,7 @@ const TEXT = {
     on: "On",
     off: "Off",
     bags_question: (kg) => `How many bags of ${kg} kg did you put in?`,
-    bags_hint: "The tank capacity in kilograms is worked out from this.",
+    bags_hint: "Part of a bag is fine. The tank capacity in kilograms is worked out from this.",
     save: "Save",
     test: "Test notification",
     reset: "Reset forecast",
@@ -152,7 +152,7 @@ const TEXT = {
     on: "Aan",
     off: "Uit",
     bags_question: (kg) => `Hoeveel zakken van ${kg} kg heb je erin gedaan?`,
-    bags_hint: "Hieruit wordt de inhoud van de bak in kilo's berekend.",
+    bags_hint: "Een deel van een zak kan ook. Hieruit wordt de inhoud van de bak in kilo's berekend.",
     save: "Opslaan",
     test: "Testmelding",
     reset: "Prognose resetten",
@@ -516,7 +516,7 @@ class SaltMonitorCard extends HTMLElement {
       full &&
       latest &&
       !Number.isFinite(latest.bags) &&
-      latest.added >= 10 &&
+      latest.added >= 5 &&
       states[ids.bags_added] !== undefined &&
       Date.now() - new Date(latest.time).getTime() < 30 * 86400000;
 
@@ -632,9 +632,9 @@ class SaltMonitorCard extends HTMLElement {
             <span>${esc(t.bags_hint)}</span>
           </div>
           <span class="stepper">
-            <button class="bag" type="button" data-bag="-0.5" aria-label="-0.5">−</button>
-            <strong>${esc(this._fmt(this._bags, 1))}</strong>
-            <button class="bag" type="button" data-bag="0.5" aria-label="+0.5">+</button>
+            <button class="bag" type="button" data-bag="-0.25" aria-label="-0.25">−</button>
+            <strong class="bags">${esc(this._fmt(this._bags, 2))}<small>${esc(this._fmt(this._bags * (d.levelAttrs.bag_kg ?? 25), 1))} kg</small></strong>
+            <button class="bag" type="button" data-bag="0.25" aria-label="+0.25">+</button>
             <button class="action save" type="button">${esc(t.save)}</button>
           </span>
         </div>`
@@ -750,7 +750,7 @@ class SaltMonitorCard extends HTMLElement {
     for (const bag of this.shadowRoot.querySelectorAll(".bag")) {
       bag.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        this._bags = Math.min(20, Math.max(0.5, this._bags + Number(bag.dataset.bag)));
+        this._bags = Math.min(20, Math.max(0.25, this._bags + Number(bag.dataset.bag)));
         this._render();
       });
     }
@@ -933,6 +933,8 @@ class SaltMonitorCard extends HTMLElement {
       .threshold { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--primary-text-color); }
       .stepper { display: inline-flex; align-items: center; gap: 10px; }
       .stepper strong { min-width: 44px; text-align: center; font-variant-numeric: tabular-nums; }
+      .stepper .bags { display: inline-flex; flex-direction: column; line-height: 1.15; }
+      .stepper .bags small { font-size: 11px; font-weight: 400; color: var(--secondary-text-color); }
       .step {
         width: 32px; height: 32px; border-radius: 50%; cursor: pointer;
         font: inherit; font-size: 18px; line-height: 1;
