@@ -1,0 +1,133 @@
+# Example ESPHome salt level sensor for Salt Monitor.
+# D1 mini + ultrasonic distance sensor (HC-SR04 style) mounted in the lid of
+# the salt tank, optional DHT22 for temperature and humidity.
+#
+# Add to the ESPHome secrets.yaml:
+#   salt_level_api_key: "<output of: openssl rand -base64 32>"
+#   salt_level_ota_password: "<password>"
+#   fallback_ap_password: "<password, at least 8 characters>"
+#
+# Calibrate from Home Assistant, no reflash needed:
+#   Salt Distance Full  = distance from sensor to the salt when the tank is full
+#   Salt Distance Empty = distance from sensor to the bottom (or the level you call empty)
+
+esphome:
+  name: salt-level
+  friendly_name: Salt Level
+
+esp8266:
+  board: d1_mini
+  restore_from_flash: true
+
+logger:
+
+api:
+  encryption:
+    key: !secret salt_level_api_key
+
+ota:
+  - platform: esphome
+    password: !secret salt_level_ota_password
+
+wifi:
+  ssid: !secret wifi_ssid
+  password: !secret wifi_password
+  min_auth_mode: WPA2
+
+  ap:
+    ssid: "salt-level fallback"
+    password: !secret fallback_ap_password
+
+captive_portal:
+
+number:
+  - platform: template
+    name: "Salt Distance Full"
+    id: full_cm
+    unit_of_measurement: "cm"
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 200
+    step: 0.5
+    initial_value: 10
+    restore_value: true
+    optimistic: true
+    on_value:
+      - component.update: salt_level
+
+  - platform: template
+    name: "Salt Distance Empty"
+    id: empty_cm
+    unit_of_measurement: "cm"
+    entity_category: config
+    mode: box
+    min_value: 0
+    max_value: 200
+    step: 0.5
+    initial_value: 25
+    restore_value: true
+    optimistic: true
+    on_value:
+      - component.update: salt_level
+
+sensor:
+  # Distance from the sensor to the salt (cm)
+  - platform: ultrasonic
+    trigger_pin: D5
+    echo_pin: D6
+    name: "Salt Distance"
+    id: salt_distance
+    unit_of_measurement: "cm"
+    device_class: distance
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: 10s
+    timeout: 2m          # a distance (2 metres), not a duration
+    filters:
+      - filter_out: nan
+      - multiply: 100.0
+      - median:
+          window_size: 15
+          send_every: 6
+          send_first_at: 3
+    on_value:
+      - component.update: salt_level
+
+  # Salt level in %, this is the entity you select in Salt Monitor
+  - platform: template
+    name: "Salt Level"
+    id: salt_level
+    unit_of_measurement: "%"
+    state_class: measurement
+    icon: mdi:shaker-outline
+    accuracy_decimals: 1
+    update_interval: never
+    lambda: |-
+      float d = id(salt_distance).state;
+      float full = id(full_cm).state;
+      float empty = id(empty_cm).state;
+      if (isnan(d) || isnan(full) || isnan(empty) || empty <= full) return NAN;
+      float pct = (empty - d) * 100.0 / (empty - full);
+      if (pct > 100) pct = 100;
+      if (pct < 0) pct = 0;
+      return pct;
+
+  # Optional: temperature / humidity (AM2302 / DHT22)
+  - platform: dht
+    pin: D2
+    model: DHT22
+    temperature:
+      name: "Meterkast Temperature"
+    humidity:
+      name: "Meterkast Humidity"
+    update_interval: 30s
+
+  - platform: wifi_signal
+    name: "WiFi Signal"
+    update_interval: 60s
+
+button:
+  - platform: restart
+    name: "Restart"
+    entity_category: diagnostic

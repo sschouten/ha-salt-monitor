@@ -1,0 +1,110 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Salt Monitor",
+        "description": "Kies de sensor die het zoutniveau van je waterontharder als percentage (0 tot 100) geeft. Salt Monitor leert het verbruik en voorspelt wanneer je moet bijvullen.",
+        "data": {
+          "name": "Naam",
+          "level_entity": "Zoutniveausensor (%)",
+          "notify_action": "Meldingsactie",
+          "notify_target": "Meldingsdoel",
+          "notify_action_2": "Tweede meldingsactie (optioneel)",
+          "notify_target_2": "Tweede meldingsdoel"
+        },
+        "data_description": {
+          "notify_action": "Bijv. whatsapp.send_message, notify.mobile_app_telefoon of notify.send_message.",
+          "notify_target": "Bijv. een WhatsApp-groeps-id, of een notify-entiteit bij notify.send_message. Leeg laten bij notify.mobile_app_*."
+        }
+      }
+    },
+    "error": {
+      "invalid_action": "Gebruik het formaat domein.actie, bijv. whatsapp.send_message"
+    },
+    "abort": {
+      "already_configured": "Deze zoutniveausensor wordt al bewaakt"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Instellingen Salt Monitor",
+        "sections": {
+          "notifications": {
+            "name": "Meldingen",
+            "data": {
+              "notify_action": "Meldingsactie",
+              "notify_target": "Meldingsdoel",
+              "notify_action_2": "Tweede meldingsactie (optioneel)",
+              "notify_target_2": "Tweede meldingsdoel",
+              "notify_forecast": "Vooraf melden dat het zout bijna op raakt",
+              "notify_low": "Melden als het zout bijna op is",
+              "notify_empty": "Melden als de bak (bijna) leeg is",
+              "notify_refill": "Melden als bijvullen is gedetecteerd",
+              "notify_health": "Melden als de niveausensor onbereikbaar is"
+            },
+            "data_description": {
+              "notify_target": "Bijv. een WhatsApp-groeps-id, of een notify-entiteit bij notify.send_message. Leeg laten bij notify.mobile_app_*."
+            }
+          },
+          "forecast": {
+            "name": "Prognose",
+            "data": {
+              "min_days": "Dagen data nodig voor een prognose",
+              "history_days": "Maximaal aantal dagen historie",
+              "warn_days": "Zoveel dagen vooraf waarschuwen",
+              "empty_level": "Niveau dat als leeg telt"
+            }
+          },
+          "refill": {
+            "name": "Bijvuldetectie",
+            "data": {
+              "refill_jump": "Stijging die als bijvullen telt",
+              "smoothing_samples": "Aantal metingen voor afvlakking"
+            },
+            "data_description": {
+              "smoothing_samples": "Het niveau is de mediaan van zoveel metingen; dat haalt uitschieters weg. Gebruik 1 bij sensoren die zelden updaten."
+            }
+          },
+          "health": {
+            "name": "Sensorgezondheid",
+            "data": {
+              "health_grace": "Minuten onbereikbaar voor een melding"
+            }
+          }
+        }
+      }
+    },
+    "error": {
+      "invalid_action": "Gebruik het formaat domein.actie, bijv. whatsapp.send_message"
+    }
+  },
+  "entity": {
+    "sensor": {
+      "level": { "name": "Zoutniveau" },
+      "status": { "name": "Zoutstatus" },
+      "days_until_low": { "name": "Dagen tot zout bijna op" },
+      "days_until_empty": { "name": "Dagen tot leeg" },
+      "expected_low_date": { "name": "Verwachte bijvuldatum" },
+      "usage_per_day": { "name": "Zoutverbruik per dag" },
+      "forecast_status": { "name": "Prognosestatus" },
+      "forecast_details": { "name": "Prognosedetails" },
+      "last_refill": { "name": "Laatst bijgevuld" },
+      "days_since_refill": { "name": "Dagen sinds bijvullen" },
+      "average_refill_interval": { "name": "Gemiddeld bijvulinterval" },
+      "samples": { "name": "Prognosemetingen" }
+    },
+    "binary_sensor": {
+      "low_salt": { "name": "Zout bijna op" },
+      "sensor_problem": { "name": "Probleem niveausensor" }
+    },
+    "number": {
+      "low_threshold": { "name": "Drempel zout bijna op" }
+    },
+    "button": {
+      "mark_refilled": { "name": "Markeer als bijgevuld" },
+      "test_notification": { "name": "Testmelding versturen" },
+      "reset_forecast": { "name": "Prognose resetten" }
+    }
+  }
+}
