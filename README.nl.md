@@ -40,7 +40,7 @@ Kies de sensor die het zoutniveau in % (0 tot 100) geeft en, als je wilt, waar m
 | `notify.mobile_app_iphone` | *(leeg)* |
 | `notify.send_message` | `notify.mijn_notifier` (entiteit) |
 
-De tweede actie en het tweede doel werken hetzelfde en zijn optioneel. Met de knop **Testmelding versturen** controleer je beide.
+Beide velden zijn keuzelijsten: bij de actie staan alle `notify.*`-acties en alle `*.send_message`-acties die jouw Home Assistant kent, bij het doel je notify-entiteiten. Je kunt ook zelf een waarde typen; zo vul je een WhatsApp-groeps-id in. De tweede actie en het tweede doel werken hetzelfde en zijn optioneel. Met de knop **Testmelding versturen** controleer je beide.
 
 De overige instellingen staan onder **Configureren** bij de integratie:
 
