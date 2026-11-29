@@ -51,13 +51,16 @@ def _days(
 
 
 def _level_attrs(m: SaltMonitor) -> dict[str, Any]:
-    attrs: dict[str, Any] = {"source": m.level_entity, "low_threshold": m.threshold}
+    attrs: dict[str, Any] = {
+        "source": m.level_entity,
+        "low_threshold": m.threshold,
+        "bag_kg": m.bag_kg,
+    }
     if m.capacity_kg > 0:
         attrs.update(
             capacity_kg=m.capacity_kg,
             remaining_kg=_round(m.remaining_kg),
             bags_needed=m.bags_needed,
-            bag_kg=m.bag_kg,
         )
     return attrs
 

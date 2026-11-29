@@ -30,14 +30,8 @@
             "name": "Notifications",
             "data": {
               "notify_targets": "Send notifications to",
-              "notify_forecast": "Warn ahead of time that salt will be low soon",
-              "notify_low": "Notify when salt is low",
-              "remind_days": "Remind again while salt stays low, every",
-              "notify_empty": "Notify when the tank is (almost) empty",
-              "notify_refill": "Notify when a refill is detected",
-              "notify_bridge": "Notify on a possible salt bridge",
-              "notify_health": "Notify when the level sensor is unreachable",
-              "notify_monthly": "Send a monthly summary"
+              "notify_events": "Which notifications do you want",
+              "remind_days": "Remind again while salt stays low, every"
             },
             "data_description": {
               "notify_targets": "Pick one or more. To send through another action, type the action followed by its target, for example: whatsapp.send_message 1203630000000@g.us",
@@ -52,7 +46,7 @@
               "bag_price": "Price of one bag"
             },
             "data_description": {
-              "capacity_kg": "Kilograms of salt between your empty (0 %) and full (100 %) level. 0 hides everything in kilograms.",
+              "capacity_kg": "Kilograms of salt between your empty (0 %) and full (100 %) level. You can leave this at 0: enter how many bags you added after a refill (on the card) and it is worked out for you.",
               "bag_price": "0 hides the cost."
             }
           },
@@ -61,21 +55,22 @@
             "data": {
               "water_entity": "Water meter",
               "bridge_liters": "Water used without the salt level dropping",
-              "presence_entity": "Who is home",
+              "presence_entity": "Own presence entity (optional)",
               "todo_entity": "To-do list for the shopping reminder",
-              "todo_item": "Text of the shopping item"
+              "todo_item": "Text of the shopping item",
+              "auto_presence": "Pause the forecast when nobody is home"
             },
             "data_description": {
-              "water_entity": "Enables salt bridge detection and salt usage per m³ of water.",
+              "water_entity": "Enables salt bridge detection and salt usage per m³ of water. A water meter that was found is filled in already; clear the field if you do not want it.",
               "bridge_liters": "After this much water with no drop in salt you get a salt bridge warning. 0 turns it off.",
-              "presence_entity": "When nobody is home for more than a day the forecast pauses and reminders wait.",
-              "todo_entity": "An item is added once per fill, when the early warning or the low alert fires."
+              "presence_entity": "Only when you want something else than Home Assistant's own home zone.",
+              "todo_entity": "An item is added once per fill, when the early warning or the low alert fires. A shopping list that was found is filled in already.",
+              "auto_presence": "Home Assistant already knows whether somebody is home. After more than a day away the forecast pauses and reminders wait."
             }
           },
           "advanced": {
             "name": "Advanced",
             "data": {
-              "warn_days": "Warn this many days before salt is low",
               "min_days": "Days of data needed before forecasting",
               "empty_level": "Level that counts as empty",
               "refill_jump": "Rise that counts as a refill",
@@ -190,6 +185,12 @@
     "number": {
       "low_threshold": {
         "name": "Low salt threshold"
+      },
+      "warn_days": {
+        "name": "Warn days ahead"
+      },
+      "bags_added": {
+        "name": "Bags added at last refill"
       }
     },
     "button": {
@@ -201,6 +202,24 @@
       },
       "reset_forecast": {
         "name": "Reset forecast"
+      }
+    },
+    "switch": {
+      "notifications": {
+        "name": "Notifications"
+      }
+    }
+  },
+  "selector": {
+    "notify_events": {
+      "options": {
+        "forecast": "Early warning that salt will be low soon",
+        "low": "Salt is low (and the reminder)",
+        "empty": "Tank is (almost) empty",
+        "refill": "Refill detected",
+        "bridge": "Possible salt bridge",
+        "health": "Level sensor unreachable",
+        "monthly": "Monthly summary"
       }
     }
   }

@@ -30,14 +30,8 @@
             "name": "Meldingen",
             "data": {
               "notify_targets": "Meldingen sturen naar",
-              "notify_forecast": "Vooraf waarschuwen dat het zout bijna op raakt",
-              "notify_low": "Melden als het zout bijna op is",
-              "remind_days": "Opnieuw herinneren zolang het zout bijna op is, elke",
-              "notify_empty": "Melden als de bak (bijna) leeg is",
-              "notify_refill": "Melden als bijvullen is gedetecteerd",
-              "notify_bridge": "Melden bij een mogelijke zoutbrug",
-              "notify_health": "Melden als de niveausensor onbereikbaar is",
-              "notify_monthly": "Maandoverzicht sturen"
+              "notify_events": "Welke meldingen wil je",
+              "remind_days": "Opnieuw herinneren zolang het zout bijna op is, elke"
             },
             "data_description": {
               "notify_targets": "Kies er één of meer. Voor een andere actie typ je de actie gevolgd door het doel, bijvoorbeeld: whatsapp.send_message 1203630000000@g.us",
@@ -52,7 +46,7 @@
               "bag_price": "Prijs van één zak"
             },
             "data_description": {
-              "capacity_kg": "Aantal kilo zout tussen je lege (0 %) en volle (100 %) niveau. 0 verbergt alles in kilo's.",
+              "capacity_kg": "Aantal kilo zout tussen je lege (0 %) en volle (100 %) niveau. Je mag dit op 0 laten: vul na het bijvullen op de kaart in hoeveel zakken je erin deed, dan wordt het voor je uitgerekend.",
               "bag_price": "0 verbergt de kosten."
             }
           },
@@ -61,21 +55,22 @@
             "data": {
               "water_entity": "Watermeter",
               "bridge_liters": "Waterverbruik zonder dat het zoutniveau zakt",
-              "presence_entity": "Wie is er thuis",
+              "presence_entity": "Eigen aanwezigheidsentiteit (optioneel)",
               "todo_entity": "To-do-lijst voor de boodschappenherinnering",
-              "todo_item": "Tekst van het boodschappenitem"
+              "todo_item": "Tekst van het boodschappenitem",
+              "auto_presence": "Prognose pauzeren als er niemand thuis is"
             },
             "data_description": {
-              "water_entity": "Zet zoutbrug-detectie en zoutverbruik per m³ water aan.",
+              "water_entity": "Zet zoutbrug-detectie en zoutverbruik per m³ water aan. Een gevonden watermeter is al ingevuld; maak het veld leeg als je dit niet wilt.",
               "bridge_liters": "Na zoveel water zonder daling van het zout krijg je een zoutbrug-waarschuwing. 0 zet dit uit.",
-              "presence_entity": "Is er langer dan een dag niemand thuis, dan pauzeert de prognose en wachten de herinneringen.",
-              "todo_entity": "Er komt één keer per vulling een item bij, bij de vooraf-waarschuwing of de bijna-op-melding."
+              "presence_entity": "Alleen als je iets anders wilt dan de thuiszone van Home Assistant.",
+              "todo_entity": "Er komt één keer per vulling een item bij, bij de vooraf-waarschuwing of de bijna-op-melding. Een gevonden boodschappenlijst is al ingevuld.",
+              "auto_presence": "Home Assistant weet zelf al of er iemand thuis is. Na meer dan een dag afwezigheid pauzeert de prognose en wachten de herinneringen."
             }
           },
           "advanced": {
             "name": "Geavanceerd",
             "data": {
-              "warn_days": "Zoveel dagen vooraf waarschuwen",
               "min_days": "Dagen data nodig voor een prognose",
               "empty_level": "Niveau dat als leeg telt",
               "refill_jump": "Stijging die als bijvullen telt",
@@ -190,6 +185,12 @@
     "number": {
       "low_threshold": {
         "name": "Drempel zout bijna op"
+      },
+      "warn_days": {
+        "name": "Dagen vooraf waarschuwen"
+      },
+      "bags_added": {
+        "name": "Zakken bij laatste bijvulling"
       }
     },
     "button": {
@@ -201,6 +202,24 @@
       },
       "reset_forecast": {
         "name": "Prognose resetten"
+      }
+    },
+    "switch": {
+      "notifications": {
+        "name": "Meldingen"
+      }
+    }
+  },
+  "selector": {
+    "notify_events": {
+      "options": {
+        "forecast": "Vooraf waarschuwen dat het zout bijna op raakt",
+        "low": "Zout is bijna op (en de herinnering)",
+        "empty": "Bak is (bijna) leeg",
+        "refill": "Bijvullen gedetecteerd",
+        "bridge": "Mogelijke zoutbrug",
+        "health": "Niveausensor onbereikbaar",
+        "monthly": "Maandoverzicht"
       }
     }
   }

@@ -4,7 +4,7 @@
  * by the integration itself, so there is nothing extra to install.
  */
 
-const CARD_VERSION = "0.3.0";
+const CARD_VERSION = "0.4.0";
 const PLATFORM = "salt_monitor";
 const CHART_DAYS = 30;
 const CHART_REFRESH_MS = 30 * 60 * 1000;
@@ -19,6 +19,9 @@ const ENTITIES = {
   forecast_status: "sensor.salt_monitor_forecast_status",
   last_refill: "sensor.salt_monitor_last_refill",
   low_threshold: "number.salt_monitor_low_threshold",
+  warn_days: "number.salt_monitor_warn_days",
+  bags_added: "number.salt_monitor_bags_added",
+  notifications: "switch.salt_monitor_notifications",
   mark_refilled: "button.salt_monitor_mark_refilled",
   test_notification: "button.salt_monitor_test_notification",
   reset_forecast: "button.salt_monitor_reset_forecast",
@@ -74,6 +77,13 @@ const TEXT = {
     no_refills: "No refills recorded yet.",
     no_chart: "No history yet.",
     threshold: "Low salt threshold",
+    warn_days: "Warn this many days ahead",
+    notifications: "Notifications",
+    on: "On",
+    off: "Off",
+    bags_question: (kg) => `How many bags of ${kg} kg did you put in?`,
+    bags_hint: "The tank capacity in kilograms is worked out from this.",
+    save: "Save",
     test: "Test notification",
     reset: "Reset forecast",
     days_short: "d",
@@ -137,6 +147,13 @@ const TEXT = {
     no_refills: "Nog geen bijvullingen geregistreerd.",
     no_chart: "Nog geen historie.",
     threshold: "Drempel bijna op",
+    warn_days: "Zoveel dagen vooraf waarschuwen",
+    notifications: "Meldingen",
+    on: "Aan",
+    off: "Uit",
+    bags_question: (kg) => `Hoeveel zakken van ${kg} kg heb je erin gedaan?`,
+    bags_hint: "Hieruit wordt de inhoud van de bak in kilo's berekend.",
+    save: "Opslaan",
     test: "Testmelding",
     reset: "Prognose resetten",
     days_short: "d",
@@ -232,6 +249,32 @@ class SaltMonitorCard extends HTMLElement {
     this._chart = null;
     this._chartAt = 0;
     this._chartFor = "";
+    this._chartVisible = false;
+    this._bags = 1;
+  }
+
+  connectedCallback() {
+    // The chart needs a history query; only ask for it once the card is on screen.
+    if (this._observer || typeof IntersectionObserver === "undefined") {
+      this._chartVisible = this._chartVisible || typeof IntersectionObserver === "undefined";
+      return;
+    }
+    this._observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) {
+        this._chartVisible = true;
+        this._observer.disconnect();
+        this._observer = null;
+        this._render();
+      }
+    });
+    this._observer.observe(this);
+  }
+
+  disconnectedCallback() {
+    if (this._observer) {
+      this._observer.disconnect();
+      this._observer = null;
+    }
   }
 
   setConfig(config) {
@@ -465,11 +508,22 @@ class SaltMonitorCard extends HTMLElement {
     const usageText = usage !== undefined ? t.usage(this._fmt(usage, 1)) : "";
     const history = (refill?.attributes?.history || []).slice().reverse();
 
-    if (full) this._loadChart(ids.level);
+    if (full && this._chartVisible) this._loadChart(ids.level);
+    const warnDays = num(states[ids.warn_days]);
+    const notifications = text(states[ids.notifications]);
+    const latest = history[0];
+    const askBags =
+      full &&
+      latest &&
+      !Number.isFinite(latest.bags) &&
+      latest.added >= 10 &&
+      states[ids.bags_added] !== undefined &&
+      Date.now() - new Date(latest.time).getTime() < 30 * 86400000;
 
     const signature = JSON.stringify([
       level, threshold, tone, label, forecast, usageText, refillText, this._config, t.title,
       this._armed, full ? [history, daysLow, levelAttrs, usageAttrs, forecastAttrs,
+        warnDays, notifications, askBags, this._bags,
         this._chart ? [this._chart.length, this._chart[this._chart.length - 1]] : null] : null,
     ]);
     if (signature === this._signature) return;
@@ -509,10 +563,10 @@ class SaltMonitorCard extends HTMLElement {
       <style>${this._styles()}</style>
       <ha-card class="tone-${tone} layout-${this._layout}">
         ${head}
-        ${full ? this._fullSections(ids, { level, threshold, daysLow, usage, usageAttrs, levelAttrs, forecastAttrs, history }) : ""}
+        ${full ? this._fullSections(ids, { level, threshold, daysLow, usage, usageAttrs, levelAttrs, forecastAttrs, history, warnDays, notifications, askBags }) : ""}
       </ha-card>`;
 
-    this._bind(ids, full, threshold);
+    this._bind(ids, full, { low_threshold: threshold, warn_days: warnDays ?? 7 });
   }
 
   _button(key, icon, label, confirm) {
@@ -570,7 +624,34 @@ class SaltMonitorCard extends HTMLElement {
       })
       .join("");
 
+    const bagKg = this._fmt(d.levelAttrs.bag_kg ?? 25, 1);
+    const bagsPrompt = d.askBags
+      ? `<div class="section prompt">
+          <div class="prompt-text">
+            <strong>${esc(t.bags_question(bagKg))}</strong>
+            <span>${esc(t.bags_hint)}</span>
+          </div>
+          <span class="stepper">
+            <button class="bag" type="button" data-bag="-0.5" aria-label="-0.5">−</button>
+            <strong>${esc(this._fmt(this._bags, 1))}</strong>
+            <button class="bag" type="button" data-bag="0.5" aria-label="+0.5">+</button>
+            <button class="action save" type="button">${esc(t.save)}</button>
+          </span>
+        </div>`
+      : "";
+    const stepper = (key, label, value, unit) => `
+        <div class="threshold">
+          <span>${esc(label)}</span>
+          <span class="stepper">
+            <button class="step" type="button" data-entity="${key}" data-step="-1" aria-label="-1">−</button>
+            <strong>${esc(this._fmt(value))}${unit}</strong>
+            <button class="step" type="button" data-entity="${key}" data-step="1" aria-label="+1">+</button>
+          </span>
+        </div>`;
+    const muted = d.notifications === "off";
+
     return `
+      ${bagsPrompt}
       <div class="section">
         <div class="section-title">${esc(t.h_forecast)}</div>
         <div class="stats">${stats.join("")}</div>
@@ -589,14 +670,18 @@ class SaltMonitorCard extends HTMLElement {
       </div>
       <div class="section">
         <div class="section-title">${esc(t.h_settings)}</div>
-        <div class="threshold">
-          <span>${esc(t.threshold)}</span>
-          <span class="stepper">
-            <button class="step" type="button" data-step="-1" aria-label="-1">−</button>
-            <strong>${esc(this._fmt(d.threshold))}%</strong>
-            <button class="step" type="button" data-step="1" aria-label="+1">+</button>
-          </span>
-        </div>
+        ${stepper("low_threshold", t.threshold, d.threshold, "%")}
+        ${d.warnDays !== undefined ? stepper("warn_days", t.warn_days, d.warnDays, ` ${t.days_short}`) : ""}
+        ${
+          d.notifications
+            ? `<div class="threshold">
+                <span>${esc(t.notifications)}</span>
+                <button class="toggle${muted ? "" : " on"}" type="button" role="switch" aria-checked="${muted ? "false" : "true"}" aria-label="${esc(t.notifications)}">
+                  <span class="toggle-label">${esc(muted ? t.off : t.on)}</span><span class="knob-track"><span class="knob-dot"></span></span>
+                </button>
+              </div>`
+            : ""
+        }
         <div class="actions">
           ${this._button("mark_refilled", "mdi:check-circle-outline", t.mark, true)}
           ${this._button("test_notification", "mdi:message-badge-outline", t.test, false)}
@@ -606,7 +691,7 @@ class SaltMonitorCard extends HTMLElement {
       </div>`;
   }
 
-  _bind(ids, full, threshold) {
+  _bind(ids, full, values) {
     const wrap = this.shadowRoot.querySelector(".wrap");
     const open = () =>
       this._config.navigation_path && !full
@@ -620,7 +705,7 @@ class SaltMonitorCard extends HTMLElement {
       }
     });
 
-    for (const button of this.shadowRoot.querySelectorAll(".action")) {
+    for (const button of this.shadowRoot.querySelectorAll(".action[data-key]")) {
       button.addEventListener("keydown", (ev) => ev.stopPropagation());
       button.addEventListener("click", (ev) => {
         ev.stopPropagation();
@@ -646,8 +731,34 @@ class SaltMonitorCard extends HTMLElement {
     for (const step of this.shadowRoot.querySelectorAll(".step")) {
       step.addEventListener("click", (ev) => {
         ev.stopPropagation();
-        const value = Math.min(100, Math.max(0, Math.round(threshold) + Number(step.dataset.step)));
-        this._hass.callService("number", "set_value", { entity_id: ids.low_threshold, value });
+        const key = step.dataset.entity;
+        const max = key === "warn_days" ? 60 : 100;
+        const value = Math.min(max, Math.max(0, Math.round(values[key]) + Number(step.dataset.step)));
+        this._hass.callService("number", "set_value", { entity_id: ids[key], value });
+      });
+    }
+
+    const toggle = this.shadowRoot.querySelector(".toggle");
+    if (toggle) {
+      toggle.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        const on = toggle.classList.contains("on");
+        this._hass.callService("switch", on ? "turn_off" : "turn_on", { entity_id: ids.notifications });
+      });
+    }
+
+    for (const bag of this.shadowRoot.querySelectorAll(".bag")) {
+      bag.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this._bags = Math.min(20, Math.max(0.5, this._bags + Number(bag.dataset.bag)));
+        this._render();
+      });
+    }
+    const save = this.shadowRoot.querySelector(".save");
+    if (save) {
+      save.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        this._hass.callService("number", "set_value", { entity_id: ids.bags_added, value: this._bags });
       });
     }
   }
@@ -828,6 +939,26 @@ class SaltMonitorCard extends HTMLElement {
         color: var(--primary-color); background: transparent;
         border: 1px solid var(--divider-color, rgba(127,127,127,0.4));
       }
+      .threshold + .threshold { margin-top: 10px; }
+      .toggle {
+        display: inline-flex; align-items: center; gap: 10px; cursor: pointer;
+        font: inherit; font-size: 13px; color: var(--secondary-text-color);
+        background: transparent; border: 0; padding: 4px 0;
+      }
+      .knob-track { position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--disabled-color, #9e9e9e); transition: background 0.15s; }
+      .knob-dot { position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; transition: left 0.15s; }
+      .toggle.on .knob-track { background: var(--primary-color); }
+      .toggle.on .knob-dot { left: 19px; }
+      .prompt { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; background: color-mix(in srgb, var(--primary-color) 10%, transparent); }
+      .prompt-text { display: flex; flex-direction: column; gap: 2px; font-size: 14px; color: var(--primary-text-color); flex: 1 1 180px; }
+      .prompt-text span { font-size: 12px; color: var(--secondary-text-color); }
+      .bag {
+        width: 32px; height: 32px; border-radius: 50%; cursor: pointer;
+        font: inherit; font-size: 18px; line-height: 1;
+        color: var(--primary-color); background: transparent;
+        border: 1px solid var(--divider-color, rgba(127,127,127,0.4));
+      }
+      .save { color: var(--text-primary-color, #fff); background: var(--primary-color); border-color: var(--primary-color); }
       .actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
       .more { margin-top: 12px; font-size: 12px; color: var(--secondary-text-color); }
       .missing { padding: 24px 16px; text-align: center; color: var(--secondary-text-color); }

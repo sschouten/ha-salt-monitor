@@ -11,15 +11,16 @@ Everything is in this one repository: the integration brings its own dashboard c
 ## What it does
 
 - **Own dashboard card.** A softener with the salt level, status and refill forecast. In its full layout the same card also shows a chart, the refill history and the settings.
-- **Forecast.** Days until the salt is low, the expected refill date and the usage per day, from a robust trend through the daily levels since the last refill. No forecast is shown until there is enough consistent evidence.
-- **Refill detection.** A rise in the level that lasts counts as a refill and is logged with the amount added and how long the previous fill lasted. A rise that falls back again (an open lid) is ignored. Small top-ups can be marked with a button.
+- **Forecast, from day one.** Days until the salt is low, the expected refill date and the usage per day, from a robust trend through the daily levels since the last refill. When you add the integration it reads the recorded history of your level sensor, so with a few weeks of history you have a forecast and your earlier refills straight away.
+- **No forecast on thin evidence.** Without enough consistent data the status says why.
+- **Refill detection.** A rise in the level counts as a refill once the readings are steady for five minutes, so shortly after the lid is back on. A rise that falls back again (an open lid) is ignored. Each refill is logged with the amount added and how long the previous fill lasted. Small top-ups can be marked with a button.
 - **Learns across refills.** The usage of earlier fills is reused right after a refill and then gradually blended with the new one.
 - **Salt bridge detection.** With a water meter: when water keeps being used but the salt level does not drop, the salt has probably caked together or the softener no longer regenerates.
-- **Kilograms and cost.** With the tank capacity: kilograms left, usage per month, how many bags fit and the cost per year.
+- **Kilograms and cost.** Kilograms left, usage per month, how many bags fit and the cost per year. You do not need to know the capacity of your tank: after a refill the card asks how many bags you put in and works it out.
 - **Notifications.** An early warning, low salt with a repeating reminder, empty, refill detected, salt bridge, sensor unreachable and a monthly summary. To as many targets as you like, in English or Dutch.
 - **Refilled button in the notification.** On the mobile app the alert has a button that marks the refill.
 - **Shopping list.** Adds "Buy softener salt" to a to-do list when the salt is about to run low.
-- **Vacation aware.** With a presence entity the forecast pauses while nobody is home for more than a day.
+- **Vacation aware.** The forecast pauses while nobody is home for more than a day. This uses Home Assistant's own home zone, so there is nothing to set up.
 
 ## Installation
 
@@ -50,10 +51,10 @@ Everything else is optional and lives under **Configure**:
 
 | Section | Settings |
 | --- | --- |
-| Notifications | Targets, which alerts you want, the reminder interval (default every 3 days) |
-| Kilograms and cost | Salt in a full tank (kg), bag weight (default 25 kg), bag price |
-| Water meter, presence and shopping list | Water meter and litres without a drop before a salt bridge warning (default 4000 L), who is home, to-do list |
-| Advanced | Early warning days (7), days needed for a forecast (7), empty level (5 %), refill rise (10 %) and confirmation time (30 min), smoothing (5), sensor grace (30 min) |
+| Notifications | Targets, one list of the notifications you want, the reminder interval (default every 3 days) |
+| Kilograms and cost | Bag weight (default 25 kg), bag price, and the salt in a full tank if you would rather type it than have it learned |
+| Water meter, presence and shopping list | Water meter and litres without a drop before a salt bridge warning (default 4000 L), pause when nobody is home (on), to-do list. A water meter and a shopping list that are found are filled in for you |
+| Advanced | Days needed for a forecast (7), empty level (5 %), refill rise (10 %) and longest confirmation time (30 min), smoothing (5), sensor grace (30 min) |
 
 ## Dashboard card
 
@@ -75,6 +76,8 @@ layout: full
 
 A common setup is a `compact` card on the main dashboard with `navigation_path` pointing at a view that holds the `full` card.
 
+The full card also holds the everyday settings: the low threshold, how many days ahead you are warned, a switch that silences all notifications, and the question how many bags went in after a refill.
+
 ## Entities
 
 On by default:
@@ -91,6 +94,9 @@ On by default:
 | `binary_sensor.salt_monitor_low_salt` | On when the level is at or below the threshold |
 | `binary_sensor.salt_monitor_sensor_problem` | On when the level sensor has been unreachable too long |
 | `number.salt_monitor_low_threshold` | Low salt threshold, default 20 % |
+| `number.salt_monitor_warn_days` | How many days ahead the early warning is sent, default 7 |
+| `number.salt_monitor_bags_added` | Bags put in at the last refill; the tank capacity is learned from it |
+| `switch.salt_monitor_notifications` | Off silences every notification; the events still fire |
 | `button.salt_monitor_mark_refilled` | Start a new fill by hand |
 | `button.salt_monitor_reset_forecast` | Forget the learned usage |
 | `button.salt_monitor_test_notification` | Send a test notification |
@@ -99,7 +105,7 @@ Created when you set them up:
 
 | Entity | Needs |
 | --- | --- |
-| `sensor.salt_monitor_remaining`, `..._usage_per_month`, `..._bags_needed` | Tank capacity in kg |
+| `sensor.salt_monitor_remaining`, `..._usage_per_month`, `..._bags_needed` | Tank capacity in kg, typed in or learned from a bag count |
 | `sensor.salt_monitor_yearly_cost` | Tank capacity and bag price |
 | `binary_sensor.salt_monitor_salt_bridge`, `sensor.salt_monitor_water_since_level_drop`, `sensor.salt_monitor_usage_per_m3` | Water meter |
 
@@ -132,7 +138,11 @@ Once an hour the filtered level is stored, and each day with enough samples beco
 
 An ultrasonic sensor measures the top of the salt, so an uneven surface shows up in the level; level the salt after refilling for the best result.
 
-## Upgrading from 0.2
+## Upgrading
+
+From 0.3: the notification switches became one list and the warning days became a number entity; both are converted automatically.
+
+From 0.2:
 
 - The two notification action and target fields became one list; your settings are converted automatically.
 - Status and forecast states are now translated values (`good`, `low`, `available`, `learning`, ...) instead of fixed English texts. Automations that compare these states need the new values. The entities no longer mimic the SaltWatch firmware, so saltwatch-card is not supported anymore; use the bundled card.

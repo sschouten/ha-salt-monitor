@@ -16,10 +16,12 @@ from homeassistant.loader import async_get_integration
 from .const import (
     CONF_NOTIFY_ACTION,
     CONF_NOTIFY_ACTION_2,
+    CONF_NOTIFY_EVENTS,
     CONF_NOTIFY_TARGET,
     CONF_NOTIFY_TARGET_2,
     CONF_NOTIFY_TARGETS,
     DOMAIN,
+    OLD_NOTIFY_SWITCHES,
 )
 from .monitor import SaltMonitor
 
@@ -27,7 +29,13 @@ CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
 CARD_FILE = "salt-monitor-card.js"
 CARD_URL = f"/{DOMAIN}/{CARD_FILE}"
 
-PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.NUMBER, Platform.BUTTON]
+PLATFORMS = [
+    Platform.SENSOR,
+    Platform.BINARY_SENSOR,
+    Platform.NUMBER,
+    Platform.SWITCH,
+    Platform.BUTTON,
+]
 
 type SaltMonitorConfigEntry = ConfigEntry[SaltMonitor]
 
@@ -83,6 +91,17 @@ async def async_migrate_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             options = _migrate_targets(options)
             options.setdefault(CONF_NOTIFY_TARGETS, [])
         hass.config_entries.async_update_entry(entry, data=data, options=options, version=2)
+
+    if entry.version == 2:
+        # Seven notification switches became one list of wanted notifications.
+        merged = {**entry.data, **entry.options}
+        events = [kind for kind, key in OLD_NOTIFY_SWITCHES.items() if merged.get(key, True)]
+        data = {k: v for k, v in entry.data.items() if k not in OLD_NOTIFY_SWITCHES.values()}
+        options = {
+            k: v for k, v in entry.options.items() if k not in OLD_NOTIFY_SWITCHES.values()
+        }
+        options[CONF_NOTIFY_EVENTS] = events
+        hass.config_entries.async_update_entry(entry, data=data, options=options, version=3)
     return True
 
 
