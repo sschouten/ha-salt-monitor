@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1
+
+- Card drawing is now a water softener cabinet filled with salt tablets.
+
 ## 0.2.0
 
 - Own dashboard card (`custom:salt-monitor-card`), served and registered by the integration. No separate card repository needed.

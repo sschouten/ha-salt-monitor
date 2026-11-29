@@ -4,7 +4,7 @@
  * by the integration itself, so there is nothing extra to install.
  */
 
-const CARD_VERSION = "0.2.0";
+const CARD_VERSION = "0.2.1";
 const PLATFORM = "salt_monitor";
 
 // translation_key -> fallback entity id (single instance, default ids)
@@ -371,36 +371,63 @@ class SaltMonitorCard extends HTMLElement {
   }
 
   _tank(level, threshold) {
-    // Inner area of the tank in SVG units
-    const top = 34;
-    const bottom = 150;
+    // A water softener cabinet: control head on top, salt compartment below.
+    const left = 24;
+    const right = 96;
+    const top = 46;
+    const bottom = 154;
     const height = bottom - top;
     const fill = level === undefined ? 0 : Math.min(100, Math.max(0, level));
     const y = bottom - (fill / 100) * height;
     const markY = bottom - (Math.min(100, Math.max(0, threshold)) / 100) * height;
     const unknown = level === undefined;
+
+    // Salt tablets, stacked like bricks from the bottom up. The small shifts
+    // are fixed per position so the pile does not jump around between updates.
+    const tabletW = 16;
+    const tabletH = 9;
+    const gap = 2;
+    let tablets = "";
+    let row = 0;
+    for (let ty = bottom - tabletH - 1; ty > top - tabletH; ty -= tabletH + gap, row += 1) {
+      const offset = row % 2 ? -(tabletW + gap) / 2 : 0;
+      let col = 0;
+      for (let tx = left + offset; tx < right; tx += tabletW + gap, col += 1) {
+        const seed = (row * 7 + col * 13) % 5;
+        const dx = (seed - 2) * 0.5;
+        const dy = ((seed * 3) % 5 - 2) * 0.4;
+        const tilt = (seed - 2) * 2.5;
+        const cx = tx + tabletW / 2 + dx;
+        const cy = ty + tabletH / 2 + dy;
+        tablets += `<rect class="tablet" x="${(tx + dx).toFixed(1)}" y="${(ty + dy).toFixed(1)}" width="${tabletW}" height="${tabletH}" rx="${tabletH / 2}" transform="rotate(${tilt} ${cx.toFixed(1)} ${cy.toFixed(1)})"></rect>`;
+      }
+    }
+    const surface = `M${left} ${y + 2} Q${left + 12} ${y - 3} ${left + 24} ${y + 1} T${left + 48} ${y} T${right} ${y + 1} V${bottom} H${left} Z`;
+
     return `
-      <svg viewBox="0 0 120 164" aria-hidden="true">
+      <svg viewBox="0 0 120 170" aria-hidden="true">
         <defs>
-          <clipPath id="inner"><rect x="22" y="${top}" width="76" height="${height}" rx="8"></rect></clipPath>
+          <clipPath id="window"><rect x="${left}" y="${top}" width="${right - left}" height="${height}" rx="6"></rect></clipPath>
+          <clipPath id="pile"><path d="${surface}"></path></clipPath>
         </defs>
-        <rect class="lid" x="30" y="8" width="60" height="12" rx="5"></rect>
-        <rect class="shell" x="16" y="24" width="88" height="132" rx="14"></rect>
-        <g clip-path="url(#inner)">
-          <rect class="void" x="22" y="${top}" width="76" height="${height}"></rect>
+        <rect class="cabinet" x="14" y="30" width="92" height="134" rx="10"></rect>
+        <rect class="head" x="24" y="6" width="72" height="30" rx="8"></rect>
+        <rect class="display" x="34" y="14" width="30" height="13" rx="3"></rect>
+        <circle class="knob" cx="76" cy="20.5" r="3.5"></circle>
+        <circle class="knob" cx="87" cy="20.5" r="3.5"></circle>
+        <g clip-path="url(#window)">
+          <rect class="void" x="${left}" y="${top}" width="${right - left}" height="${height}"></rect>
           ${
             unknown
-              ? `<text class="unknown" x="60" y="${top + height / 2 + 12}" text-anchor="middle">?</text>`
-              : `<path class="salt" d="M22 ${y + 3} Q32 ${y - 3} 42 ${y + 1} T62 ${y} T82 ${y + 1} T98 ${y - 1} V${bottom} H22 Z"></path>
-                 <g class="grains">
-                   <circle cx="36" cy="${y + 12}" r="2.2"></circle><circle cx="52" cy="${y + 20}" r="2.2"></circle>
-                   <circle cx="70" cy="${y + 11}" r="2.2"></circle><circle cx="84" cy="${y + 22}" r="2.2"></circle>
-                   <circle cx="44" cy="${y + 32}" r="2.2"></circle><circle cx="64" cy="${y + 34}" r="2.2"></circle>
-                   <circle cx="80" cy="${y + 40}" r="2.2"></circle><circle cx="32" cy="${y + 44}" r="2.2"></circle>
+              ? `<text class="unknown" x="60" y="${top + height / 2 + 14}" text-anchor="middle">?</text>`
+              : `<g clip-path="url(#pile)">
+                   <rect class="bed" x="${left}" y="${top}" width="${right - left}" height="${height}"></rect>
+                   ${tablets}
                  </g>`
           }
         </g>
-        <line class="mark" x1="10" x2="110" y1="${markY}" y2="${markY}"></line>
+        <rect class="frame" x="${left}" y="${top}" width="${right - left}" height="${height}" rx="6"></rect>
+        <line class="mark" x1="16" x2="104" y1="${markY}" y2="${markY}"></line>
       </svg>`;
   }
 
@@ -437,15 +464,18 @@ class SaltMonitorCard extends HTMLElement {
         outline: none;
       }
       .wrap:focus-visible { box-shadow: inset 0 0 0 2px var(--primary-color); border-radius: var(--ha-card-border-radius, 12px); }
-      .tank { flex: 0 0 auto; width: 104px; }
+      .tank { flex: 0 0 auto; width: 108px; }
       .compact .tank { width: 64px; }
       svg { display: block; width: 100%; height: auto; }
-      .lid { fill: var(--secondary-text-color); opacity: 0.55; }
-      .shell { fill: none; stroke: var(--secondary-text-color); stroke-width: 5; opacity: 0.55; }
-      .void { fill: var(--secondary-background-color, rgba(127,127,127,0.12)); }
-      .salt { fill: var(--salt-tone); opacity: 0.9; }
-      .grains circle { fill: var(--card-background-color, #fff); opacity: 0.35; }
-      .mark { stroke: var(--primary-text-color); stroke-width: 2; stroke-dasharray: 5 4; opacity: 0.7; }
+      .cabinet { fill: var(--secondary-background-color, rgba(127,127,127,0.12)); stroke: var(--secondary-text-color); stroke-width: 3; stroke-opacity: 0.6; }
+      .head { fill: var(--secondary-text-color); opacity: 0.7; }
+      .display { fill: var(--salt-tone); }
+      .knob { fill: var(--card-background-color, #fff); opacity: 0.75; }
+      .void { fill: var(--card-background-color, #fff); }
+      .frame { fill: none; stroke: var(--secondary-text-color); stroke-width: 2; stroke-opacity: 0.45; }
+      .bed { fill: var(--salt-tone); opacity: 0.85; }
+      .tablet { fill: #fbfcfe; stroke: rgba(40, 60, 90, 0.28); stroke-width: 0.8; }
+      .mark { stroke: var(--primary-text-color); stroke-width: 2; stroke-dasharray: 5 4; opacity: 0.8; }
       .unknown { fill: var(--secondary-text-color); font-size: 44px; font-weight: 600; }
       .info { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
       .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
