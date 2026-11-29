@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+
+- Card option `navigation_path`: tapping the card opens a view of your choice.
+- Extended dashboard view: forecast with confidence, refill history table, settings and maintenance buttons.
+
 ## 0.2.1
 
 - Card drawing is now a water softener cabinet filled with salt tablets.

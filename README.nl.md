@@ -99,8 +99,9 @@ type: custom:salt-monitor-card
 | `show_details` | `true` | Verbruik per dag en laatste bijvulling |
 | `show_refill_button` | `false` | Knop om bijvullen te markeren; twee keer drukken om te bevestigen |
 | `compact` | `false` | Kleinere weergave |
+| `navigation_path` | *(leeg)* | View die opent bij tikken, bijvoorbeeld `/dashboard-zout/zout`; leeg opent het verloop van het niveau |
 
-Tikken op de kaart opent het verloop van het niveau. Zie je de kaart niet direct na het installeren, ververs dan één keer je browser.
+Tikken op de kaart opent het verloop van het niveau, of de view uit `navigation_path`. Zo kan een klein kaartje op je hoofddashboard naar de complete view hieronder leiden. Zie je de kaart niet direct na het installeren, ververs dan één keer je browser.
 
 Voor een complete view (tab) met de kaart, prognose, bijvullingen en verloop plak je [`dashboards/salt-view.nl.yaml`](dashboards/salt-view.nl.yaml) of de Engelse [`dashboards/salt-view.yaml`](dashboards/salt-view.yaml).
 
