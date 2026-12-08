@@ -4,7 +4,7 @@
  * by the integration itself, so there is nothing extra to install.
  */
 
-const CARD_VERSION = "0.4.4";
+const CARD_VERSION = "0.5.0";
 const PLATFORM = "salt_monitor";
 const CHART_DAYS = 30;
 const CHART_REFRESH_MS = 30 * 60 * 1000;
@@ -35,6 +35,8 @@ const TEXT = {
     empty: "Almost empty",
     bridge: "Possible salt bridge",
     fault: "Sensor fault",
+    unstable: "Unreliable reading",
+    unstable_wait: "Level dropped suddenly; waiting until it is steady",
     initializing: "Starting",
     no_reading: "No reading",
     not_found: "Salt Monitor not found",
@@ -107,6 +109,8 @@ const TEXT = {
     empty: "Bijna leeg",
     bridge: "Mogelijk zoutbrug",
     fault: "Sensorstoring",
+    unstable: "Meting onbetrouwbaar",
+    unstable_wait: "Niveau zakte plotseling; wachten tot het stabiel is",
     initializing: "Bezig met opstarten",
     no_reading: "Geen meting",
     not_found: "Salt Monitor niet gevonden",
@@ -366,6 +370,7 @@ class SaltMonitorCard extends HTMLElement {
     const status = text(statusObj);
     const attrs = statusObj?.attributes || {};
     if (level === undefined) return { main: t.waiting, muted: true };
+    if (attrs.detail === "unstable") return { main: t.unstable_wait, muted: true };
     if (low || days === 0) return { main: t.refill_now, strong: true };
     if (status === "paused") return { main: t.paused, muted: true };
     if (days !== undefined) {
@@ -513,6 +518,9 @@ class SaltMonitorCard extends HTMLElement {
     } else if (level === undefined) {
       tone = "neutral";
       label = t.no_reading;
+    } else if (rawStatus === "sensor_unstable") {
+      tone = "low";
+      label = t.unstable;
     } else if (level <= threshold || rawStatus === "low") {
       tone = level <= threshold / 4 ? "fault" : "low";
       label = level <= threshold / 4 ? t.empty : t.low;
@@ -520,7 +528,10 @@ class SaltMonitorCard extends HTMLElement {
       tone = "low";
       label = t.bridge;
     }
-    const low = level !== undefined && (level <= threshold || rawStatus === "low");
+    const low =
+      level !== undefined &&
+      rawStatus !== "sensor_unstable" &&
+      (level <= threshold || rawStatus === "low");
     const forecast = this._forecast(ids, level, low);
 
     let refillText = "";

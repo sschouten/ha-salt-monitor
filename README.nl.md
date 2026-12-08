@@ -37,8 +37,9 @@ Alles zit in deze ene repository. De integratie brengt zijn eigen kaart mee, en 
 | **Eerlijke prognose** | Een robuuste trend door dagwaarden. Zonder genoeg consistente data zegt hij waarom, in plaats van te gokken. |
 | **Bijvuldetectie** | Een stijging binnen het uur die vijf minuten stabiel blijft. Een open deksel of een niveau dat langzaam omhoog kruipt telt niet. |
 | **Zoutbrug-detectie** | Met een watermeter: er wordt water verbruikt maar het zout zakt niet. |
+| **Plotselinge dalingen** | Een niveau dat sneller zakt dan zout verbruikt kan worden, is de sensor of een ingezakte zoutbrug. Je krijgt één melding en de meldingen wachten tot het niveau weer stabiel is. |
 | **Kilo's en kosten** | Kilo's over, verbruik per maand, zakken die erbij passen en kosten per jaar. De inhoud van de bak wordt geleerd uit de zakken die je erin doet. |
-| **Meldingen** | Vooraf waarschuwen, bijna op met herinnering, leeg, bijgevuld, zoutbrug, sensor onbereikbaar en een maandoverzicht, naar zoveel doelen als je wilt. Nederlands en Engels. |
+| **Meldingen** | Vooraf waarschuwen, bijna op met herinnering, leeg, bijgevuld, zoutbrug, sensor onbereikbaar en een maandoverzicht, naar zoveel doelen als je wilt. Stille uren houden ze vast tot de ochtend. Nederlands en Engels. |
 | **Bijgevuld vanaf je telefoon** | De mobiele melding heeft een knop die het bijvullen markeert. |
 | **Boodschappenlijst** | Zet "Zout kopen voor de waterontharder" op een to-do-lijst als het zout bijna op raakt. |
 | **Rekening met vakantie** | Pauzeert als er langer dan een dag niemand thuis is, via de thuiszone van Home Assistant zelf. |
@@ -75,10 +76,10 @@ Al het andere is optioneel en staat onder **Configureren**:
 
 | Onderdeel | Instellingen |
 | --- | --- |
-| Meldingen | Doelen, één lijst met de meldingen die je wilt, het herinneringsinterval (standaard elke 3 dagen) |
+| Meldingen | Doelen, één lijst met de meldingen die je wilt, het herinneringsinterval (standaard elke 3 dagen), stille uren (standaard uit) |
 | Kilo's en kosten | Zakgewicht (standaard 25 kg), prijs per zak, en het zout in een volle bak als je dat liever intypt dan laat leren |
 | Watermeter, aanwezigheid en boodschappenlijst | Watermeter en liters zonder daling voor een zoutbrug-waarschuwing (standaard 4000 L), pauzeren als er niemand thuis is (aan), to-do-lijst. Een gevonden watermeter en boodschappenlijst zijn al ingevuld |
-| Geavanceerd | Dagen nodig voor een prognose (7), leeg-niveau (5 %), stijging voor bijvullen (10 %) en langste bevestigingstijd (30 min), afvlakking (5), sensormarge (30 min) |
+| Geavanceerd | Dagen nodig voor een prognose (7), leeg-niveau (5 %), stijging voor bijvullen (10 %) en langste bevestigingstijd (30 min), afvlakking (5), sensormarge (30 min), daling binnen het uur die te snel is voor verbruik (10 %) en hoe lang het niveau daarna stabiel moet zijn (6 uur) |
 
 ## Dashboardkaart
 
@@ -109,14 +110,14 @@ Standaard aan:
 | Entiteit | Omschrijving |
 | --- | --- |
 | `sensor.salt_monitor_level` | Gefilterd zoutniveau in %; de attributen bevatten de kilo's als je een inhoud hebt ingesteld |
-| `sensor.salt_monitor_status` | Goed, bijna op, mogelijk zoutbrug, sensorstoring of opstarten |
+| `sensor.salt_monitor_status` | Goed, bijna op, mogelijk zoutbrug, sensorstoring, meting onbetrouwbaar of opstarten |
 | `sensor.salt_monitor_days_until_low` | Dagen tot de drempel; attribuut `days_until_empty` |
 | `sensor.salt_monitor_expected_low_date` | Datum waarop de drempel naar verwachting wordt bereikt |
 | `sensor.salt_monitor_usage_per_day` | Verbruik in % per dag |
 | `sensor.salt_monitor_forecast_status` | Beschikbaar, aan het leren, gepauzeerd enzovoort; de attributen zeggen waarom |
 | `sensor.salt_monitor_last_refill` | Tijdstip van de laatste bijvulling; attribuut `history` bevat de laatste tien |
 | `binary_sensor.salt_monitor_low_salt` | Aan als het niveau op of onder de drempel is |
-| `binary_sensor.salt_monitor_sensor_problem` | Aan als de niveausensor te lang onbereikbaar is |
+| `binary_sensor.salt_monitor_sensor_problem` | Aan als de niveausensor te lang onbereikbaar is, of na een plotselinge daling tot het niveau stabiel is |
 | `number.salt_monitor_low_threshold` | Drempel zout bijna op, standaard 20 % |
 | `number.salt_monitor_warn_days` | Hoeveel dagen vooraf de waarschuwing komt, standaard 7 |
 | `number.salt_monitor_bags_added` | Zakken bij de laatste bijvulling; hieruit wordt de inhoud van de bak geleerd |
@@ -146,7 +147,7 @@ Een andere kalibratie verschuift alle percentages. Druk daarna op **Markeer als 
 
 ## Events
 
-`salt_monitor_alert` wordt gegeven met `type` gelijk aan `forecast`, `low`, `low_reminder`, `empty`, `refill`, `salt_bridge`, `sensor_unavailable`, `sensor_recovered` of `monthly_summary`.
+`salt_monitor_alert` wordt gegeven met `type` gelijk aan `forecast`, `low`, `low_reminder`, `empty`, `refill`, `salt_bridge`, `sensor_unavailable`, `sensor_recovered`, `sensor_unstable`, `sensor_settled` of `monthly_summary`.
 
 ```yaml
 triggers:
@@ -163,6 +164,8 @@ Bij het toevoegen wordt één keer tot 60 dagen opgeslagen historie van de nivea
 Een ultrasone sensor meet de bovenkant van het zout, dus een scheef oppervlak zie je terug in het niveau; strijk het zout glad na het bijvullen voor het beste resultaat.
 
 ## Upgraden
+
+Vanaf 0.5: een daling van 10 punten of meer binnen het uur telt niet meer als verbruik. Meldingen voor bijna op en leeg wachten dan tot het niveau 6 uur stabiel is; zet de daling onder Geavanceerd op 0 voor het oude gedrag.
 
 Vanaf 0.3: de meldingsschakelaars zijn één lijst geworden en de waarschuwingsdagen een number-entiteit; beide worden automatisch omgezet.
 

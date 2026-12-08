@@ -37,8 +37,9 @@ Everything is in this one repository. The integration brings its own card, and a
 | **Honest forecast** | A robust trend through daily levels. Without enough consistent data it says why instead of guessing. |
 | **Refill detection** | A rise within the hour that holds steady for five minutes. An open lid or a level that creeps up does not count. |
 | **Salt bridge detection** | With a water meter: water keeps being used but the salt does not drop. |
+| **Sudden drops** | A level that falls faster than salt can be used is the sensor or a collapsed salt bridge. You get one notification and the alerts wait until the level is steady again. |
 | **Kilograms and cost** | Kilograms left, usage per month, bags that fit and cost per year. The tank capacity is learned from the bags you put in. |
-| **Notifications** | Early warning, low salt with a reminder, empty, refill, salt bridge, sensor unreachable and a monthly summary, to as many targets as you like. English and Dutch. |
+| **Notifications** | Early warning, low salt with a reminder, empty, refill, salt bridge, sensor unreachable and a monthly summary, to as many targets as you like. Quiet hours hold them until the morning. English and Dutch. |
 | **Refilled from your phone** | The mobile notification has a button that marks the refill. |
 | **Shopping list** | Adds "Buy softener salt" to a to-do list when the salt is about to run low. |
 | **Vacation aware** | Pauses while nobody is home for more than a day, using Home Assistant's own home zone. |
@@ -75,10 +76,10 @@ Everything else is optional and lives under **Configure**:
 
 | Section | Settings |
 | --- | --- |
-| Notifications | Targets, one list of the notifications you want, the reminder interval (default every 3 days) |
+| Notifications | Targets, one list of the notifications you want, the reminder interval (default every 3 days), quiet hours (off by default) |
 | Kilograms and cost | Bag weight (default 25 kg), bag price, and the salt in a full tank if you would rather type it than have it learned |
 | Water meter, presence and shopping list | Water meter and litres without a drop before a salt bridge warning (default 4000 L), pause when nobody is home (on), to-do list. A water meter and a shopping list that are found are filled in for you |
-| Advanced | Days needed for a forecast (7), empty level (5 %), refill rise (10 %) and longest confirmation time (30 min), smoothing (5), sensor grace (30 min) |
+| Advanced | Days needed for a forecast (7), empty level (5 %), refill rise (10 %) and longest confirmation time (30 min), smoothing (5), sensor grace (30 min), drop within the hour that is too fast to be usage (10 %) and how long the level must be steady afterwards (6 h) |
 
 ## Dashboard card
 
@@ -109,14 +110,14 @@ On by default:
 | Entity | Description |
 | --- | --- |
 | `sensor.salt_monitor_level` | Filtered salt level in %; attributes hold the kilograms when a capacity is set |
-| `sensor.salt_monitor_status` | Good, low salt, possible salt bridge, sensor fault or starting |
+| `sensor.salt_monitor_status` | Good, low salt, possible salt bridge, sensor fault, unreliable reading or starting |
 | `sensor.salt_monitor_days_until_low` | Days until the low threshold; attribute `days_until_empty` |
 | `sensor.salt_monitor_expected_low_date` | Date on which the threshold is expected to be reached |
 | `sensor.salt_monitor_usage_per_day` | Usage in % per day |
 | `sensor.salt_monitor_forecast_status` | Available, learning, paused and so on; attributes explain why |
 | `sensor.salt_monitor_last_refill` | Time of the last refill; attribute `history` holds the last ten |
 | `binary_sensor.salt_monitor_low_salt` | On when the level is at or below the threshold |
-| `binary_sensor.salt_monitor_sensor_problem` | On when the level sensor has been unreachable too long |
+| `binary_sensor.salt_monitor_sensor_problem` | On when the level sensor has been unreachable too long, or after a sudden drop until the level is steady |
 | `number.salt_monitor_low_threshold` | Low salt threshold, default 20 % |
 | `number.salt_monitor_warn_days` | How many days ahead the early warning is sent, default 7 |
 | `number.salt_monitor_bags_added` | Bags put in at the last refill; the tank capacity is learned from it |
@@ -146,7 +147,7 @@ Changing the calibration shifts all percentages. Press **Mark as refilled** afte
 
 ## Events
 
-`salt_monitor_alert` is fired with `type` set to `forecast`, `low`, `low_reminder`, `empty`, `refill`, `salt_bridge`, `sensor_unavailable`, `sensor_recovered` or `monthly_summary`.
+`salt_monitor_alert` is fired with `type` set to `forecast`, `low`, `low_reminder`, `empty`, `refill`, `salt_bridge`, `sensor_unavailable`, `sensor_recovered`, `sensor_unstable`, `sensor_settled` or `monthly_summary`.
 
 ```yaml
 triggers:
@@ -163,6 +164,8 @@ When you add the integration, up to 60 days of recorded history of the level sen
 An ultrasonic sensor measures the top of the salt, so an uneven surface shows up in the level; level the salt after refilling for the best result.
 
 ## Upgrading
+
+From 0.5: a drop of 10 points or more within the hour no longer counts as usage. Low and empty alerts then wait until the level has been steady for 6 hours; set the drop to 0 under Advanced for the old behaviour.
 
 From 0.3: the notification switches became one list and the warning days became a number entity; both are converted automatically.
 

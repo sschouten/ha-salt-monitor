@@ -20,6 +20,8 @@ from .const import (
     CONF_BRIDGE_LITERS,
     CONF_CAPACITY_KG,
     CONF_CAPACITY_LEARNED,
+    CONF_DROP_HOLD,
+    CONF_DROP_JUMP,
     CONF_EMPTY_LEVEL,
     CONF_HEALTH_GRACE,
     CONF_LEVEL_ENTITY,
@@ -27,6 +29,8 @@ from .const import (
     CONF_NOTIFY_EVENTS,
     CONF_NOTIFY_TARGETS,
     CONF_PRESENCE_ENTITY,
+    CONF_QUIET_END,
+    CONF_QUIET_START,
     CONF_REFILL_CONFIRM,
     CONF_REFILL_JUMP,
     CONF_REMIND_DAYS,
@@ -159,6 +163,8 @@ def _options_schema(hass: HomeAssistant, d: dict[str, Any]) -> vol.Schema:
                             )
                         ),
                         _req(CONF_REMIND_DAYS, d): _box(0, 30, 1, "d"),
+                        _optional(CONF_QUIET_START, d): selector.TimeSelector(),
+                        _optional(CONF_QUIET_END, d): selector.TimeSelector(),
                     }
                 ),
                 {"collapsed": False},
@@ -216,6 +222,8 @@ def _options_schema(hass: HomeAssistant, d: dict[str, Any]) -> vol.Schema:
                         _req(CONF_REFILL_CONFIRM, d): _box(0, 720, 5, "min"),
                         _req(CONF_SMOOTHING, d): _box(1, 15),
                         _req(CONF_HEALTH_GRACE, d): _box(5, 1440, 5, "min"),
+                        _req(CONF_DROP_JUMP, d): _box(0, 100, 1, "%"),
+                        _req(CONF_DROP_HOLD, d): _box(0, 72, 1, "h"),
                     }
                 ),
                 {"collapsed": True},
@@ -231,7 +239,7 @@ def _flatten(user_input: dict[str, Any]) -> dict[str, Any]:
             flat.update(value)
         else:
             flat[key] = value
-    for key in (*OPTIONAL_ENTITIES, CONF_TODO_ITEM):
+    for key in (*OPTIONAL_ENTITIES, CONF_TODO_ITEM, CONF_QUIET_START, CONF_QUIET_END):
         flat.setdefault(key, "")
     flat[CONF_NOTIFY_TARGETS] = [
         str(item).strip() for item in flat.get(CONF_NOTIFY_TARGETS) or [] if str(item).strip()

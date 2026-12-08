@@ -12,6 +12,8 @@ CONF_LEVEL_ENTITY = "level_entity"
 CONF_NOTIFY_TARGETS = "notify_targets"
 CONF_NOTIFY_EVENTS = "notify_events"
 CONF_REMIND_DAYS = "remind_days"
+CONF_QUIET_START = "quiet_start"
+CONF_QUIET_END = "quiet_end"
 # Removed in config entry version 3 (one list instead of switches)
 CONF_NOTIFY_LOW = "notify_low"
 CONF_NOTIFY_EMPTY = "notify_empty"
@@ -63,11 +65,15 @@ CONF_REFILL_JUMP = "refill_jump"
 CONF_REFILL_CONFIRM = "refill_confirm"
 CONF_SMOOTHING = "smoothing_samples"
 CONF_HEALTH_GRACE = "health_grace"
+CONF_DROP_JUMP = "drop_jump"
+CONF_DROP_HOLD = "drop_hold"
 
 DEFAULTS: dict[str, object] = {
     CONF_NOTIFY_TARGETS: [],
     CONF_NOTIFY_EVENTS: list(NOTIFY_EVENTS),
     CONF_REMIND_DAYS: 3,
+    CONF_QUIET_START: "",
+    CONF_QUIET_END: "",
     CONF_CAPACITY_KG: 0,
     CONF_BAG_KG: 25,
     CONF_BAG_PRICE: 0,
@@ -86,6 +92,8 @@ DEFAULTS: dict[str, object] = {
     CONF_REFILL_CONFIRM: 30,
     CONF_SMOOTHING: 5,
     CONF_HEALTH_GRACE: 30,
+    CONF_DROP_JUMP: 10,
+    CONF_DROP_HOLD: 6,
 }
 
 DEFAULT_LOW_THRESHOLD = 20.0
@@ -123,6 +131,14 @@ STABLE_READINGS = 3
 # A refill must add at least this much before it is used to learn the capacity
 MIN_LEARN_POINTS = 5.0
 HOME_ZONE = "zone.home"
+# After a sudden drop the level counts as steady while it stays within this band
+JUMP_BAND = 3.0
+# A sudden drop is compared with the level of at most this long ago
+JUMP_WINDOW_HOURS = 2
+# At most one "level dropped suddenly" notification in this many hours
+UNSTABLE_NOTIFY_HOURS = 24
+# Notifications held back during quiet hours; one per kind
+MAX_PENDING = 10
 
 # Entity states (translated through the translation files)
 STATUS_GOOD = "good"
@@ -130,7 +146,15 @@ STATUS_LOW = "low"
 STATUS_BRIDGE = "salt_bridge"
 STATUS_FAULT = "sensor_fault"
 STATUS_INITIALIZING = "initializing"
-STATUSES = [STATUS_GOOD, STATUS_LOW, STATUS_BRIDGE, STATUS_FAULT, STATUS_INITIALIZING]
+STATUS_UNSTABLE = "sensor_unstable"
+STATUSES = [
+    STATUS_GOOD,
+    STATUS_LOW,
+    STATUS_BRIDGE,
+    STATUS_FAULT,
+    STATUS_UNSTABLE,
+    STATUS_INITIALIZING,
+]
 
 FORECAST_AVAILABLE = "available"
 FORECAST_LEARNING = "learning"
@@ -160,6 +184,7 @@ DETAIL_CONFIRMING = "confirming"
 DETAIL_WAITING = "waiting"
 DETAIL_INVALID = "invalid"
 DETAIL_PAUSED = "paused"
+DETAIL_UNSTABLE = "unstable"
 
 BASIS_MEASURED = "measured"
 BASIS_PREVIOUS = "previous_cycle"

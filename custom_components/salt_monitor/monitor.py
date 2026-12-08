@@ -37,6 +37,8 @@ from .const import (
     CONF_BRIDGE_LITERS,
     CONF_CAPACITY_KG,
     CONF_CAPACITY_LEARNED,
+    CONF_DROP_HOLD,
+    CONF_DROP_JUMP,
     CONF_EMPTY_LEVEL,
     CONF_HEALTH_GRACE,
     CONF_HISTORY_DAYS,
@@ -45,6 +47,8 @@ from .const import (
     CONF_NOTIFY_EVENTS,
     CONF_NOTIFY_TARGETS,
     CONF_PRESENCE_ENTITY,
+    CONF_QUIET_END,
+    CONF_QUIET_START,
     CONF_REFILL_CONFIRM,
     CONF_REFILL_JUMP,
     CONF_REMIND_DAYS,
@@ -64,6 +68,7 @@ from .const import (
     DETAIL_MEASURED,
     DETAIL_PAUSED,
     DETAIL_PREVIOUS,
+    DETAIL_UNSTABLE,
     DETAIL_WAITING,
     DOMAIN,
     DROP_STEP,
@@ -75,6 +80,9 @@ from .const import (
     FORECAST_WAITING,
     HOME_ZONE,
     HYSTERESIS,
+    JUMP_BAND,
+    JUMP_WINDOW_HOURS,
+    MAX_PENDING,
     MAX_REFILLS_KEPT,
     MIN_CYCLE_LITERS,
     MIN_LEARN_POINTS,
@@ -88,9 +96,11 @@ from .const import (
     STATUS_GOOD,
     STATUS_INITIALIZING,
     STATUS_LOW,
+    STATUS_UNSTABLE,
     STORAGE_VERSION,
     SUMMARY_HOUR,
     TICK_MINUTES,
+    UNSTABLE_NOTIFY_HOURS,
     VACATION_HOURS,
 )
 from .forecast import DAY, Forecast, Trend, compute, trend
@@ -112,6 +122,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "bridge": "🧂🧱 Possible salt bridge: {liters:.0f} L of water used while the salt level stayed at {level:.0f}%. Check whether the salt has caked together or whether the softener still regenerates.",
         "health_bad": "📡⚠️ Salt level sensor ({entity}) has been unreachable for {minutes} minutes. The salt level is not being monitored.",
         "health_ok": "✅ Salt level sensor is reachable again.",
+        "unstable": "🧂📡 The salt level dropped from {before:.0f}% to {after:.0f}% within the hour. That is too fast for normal use: check the sensor and the salt (a collapsed salt bridge looks like this too). Alerts about the level wait until it has been steady for {hours:g} hours.",
         "summary": "🧂📊 Salt in {month}: {used:.0f}% used{used_kg}, {refills} refill(s). Now {level:.0f}%.{forecast}",
         "summary_kg": " (about {kg:.0f} kg)",
         "summary_forecast": " Refill in about {days:.0f} days.",
@@ -128,6 +139,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "detail_waiting": "Waiting for the first reading",
         "detail_invalid": "Waiting for valid readings",
         "detail_paused": "Paused while nobody is home",
+        "detail_unstable": "Level dropped suddenly; waiting until it is steady",
     },
     "nl": {
         "low": "🧂⚠️ Het zout raakt op: nog {level:.0f}% (drempel {threshold:.0f}%).{eta}{bags}",
@@ -142,6 +154,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "bridge": "🧂🧱 Mogelijk een zoutbrug: {liters:.0f} L water verbruikt terwijl het zoutniveau op {level:.0f}% bleef staan. Controleer of het zout is samengeklonterd en of de ontharder nog regenereert.",
         "health_bad": "📡⚠️ Zoutniveausensor ({entity}) is al {minutes} minuten niet bereikbaar. Het zoutniveau wordt niet bewaakt.",
         "health_ok": "✅ Zoutniveausensor is weer bereikbaar.",
+        "unstable": "🧂📡 Het zoutniveau zakte binnen het uur van {before:.0f}% naar {after:.0f}%. Dat is te snel voor normaal verbruik: controleer de sensor en het zout (een ingezakte zoutbrug ziet er ook zo uit). Meldingen over het niveau wachten tot het {hours:g} uur stabiel is.",
         "summary": "🧂📊 Zout in {month}: {used:.0f}% verbruikt{used_kg}, {refills} keer bijgevuld. Nu {level:.0f}%.{forecast}",
         "summary_kg": " (ongeveer {kg:.0f} kg)",
         "summary_forecast": " Bijvullen over ongeveer {days:.0f} dagen.",
@@ -158,6 +171,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "detail_waiting": "Wachten op de eerste meting",
         "detail_invalid": "Wachten op geldige metingen",
         "detail_paused": "Gepauzeerd zolang er niemand thuis is",
+        "detail_unstable": "Niveau zakte plotseling; wachten tot het stabiel is",
     },
 }
 
@@ -234,6 +248,12 @@ class SaltMonitor:
         self.forecast_notified: bool = False
         self.health_notified: bool = False
         self.todo_added: bool = False
+        # A sudden drop: alerts wait until the level has been steady again
+        self.unstable: dict[str, Any] | None = None
+        self.unstable_notified_at: datetime | None = None
+        self.hour_ref: list[float] | None = None  # [timestamp, level]
+        # Notifications held back during quiet hours
+        self.pending: list[dict[str, Any]] = []
         # Vacation: the forecast clock stops while nobody is home
         self.away_since: datetime | None = None
         self.paused_total: float = 0.0
@@ -329,6 +349,10 @@ class SaltMonitor:
         self.forecast_notified = bool(stored.get("forecast_notified", False))
         self.health_notified = bool(stored.get("health_notified", False))
         self.todo_added = bool(stored.get("todo_added", False))
+        self.unstable = stored.get("unstable")
+        self.unstable_notified_at = _dt(stored.get("unstable_notified_at"))
+        self.hour_ref = stored.get("hour_ref")
+        self.pending = stored.get("pending") or []
         self.away_since = _dt(stored.get("away_since"))
         self.paused_total = float(stored.get("paused_total", 0.0))
         self.level_ref = stored.get("level_ref")
@@ -403,6 +427,10 @@ class SaltMonitor:
             "forecast_notified": self.forecast_notified,
             "health_notified": self.health_notified,
             "todo_added": self.todo_added,
+            "unstable": self.unstable,
+            "unstable_notified_at": _iso(self.unstable_notified_at),
+            "hour_ref": self.hour_ref,
+            "pending": self.pending,
             "away_since": _iso(self.away_since),
             "paused_total": self.paused_total,
             "level_ref": self.level_ref,
@@ -460,8 +488,9 @@ class SaltMonitor:
 
         if not self._check_refill(now, stable, value):
             self.level = stable
-            if self.candidate is None and not self.on_vacation(now):
-                # A possible refill and a vacation stay out of the trend.
+            self._check_jump(now, stable)
+            if self.candidate is None and self.unstable is None and not self.on_vacation(now):
+                # A possible refill, a sudden drop and a vacation stay out of the trend.
                 self._add_sample(now)
         self._track_drop()
         self._track_month(now)
@@ -526,6 +555,84 @@ class SaltMonitor:
         self.refill_pending = latest - reference >= jump
         return False
 
+    def _check_jump(self, now: datetime, stable: float) -> None:
+        """Hold the alerts when the level drops faster than salt can be used.
+
+        Salt goes down by a few points per regeneration. A drop of many points
+        within the hour is the sensor picking up another echo, a moved sensor
+        or a salt bridge that collapsed. The level is shown as it is measured,
+        but it only counts again after it has been steady for a while.
+        """
+        ts = now.timestamp()
+        if self.unstable is not None:
+            before = float(self.unstable["before"])
+            anchor = float(self.unstable["anchor"])
+            if abs(stable - before) <= JUMP_BAND:
+                # Back where it was: nothing happened to the salt.
+                self._settle(now, keep_trend=True)
+            elif abs(stable - anchor) > JUMP_BAND:
+                self.unstable["anchor"] = stable
+                self.unstable["anchor_since"] = now.isoformat()
+                self._schedule_save()
+            elif now - (_dt(self.unstable["anchor_since"]) or now) >= timedelta(
+                hours=self._num(CONF_DROP_HOLD)
+            ):
+                self._settle(now, keep_trend=False)
+            return
+
+        jump = self._num(CONF_DROP_JUMP)
+        ref = self.hour_ref
+        settled = len(self._raw) >= min(self._raw.maxlen or 1, 3)
+        if (
+            jump > 0
+            and ref is not None
+            and settled
+            and self.candidate is None
+            and ts - ref[0] <= JUMP_WINDOW_HOURS * 3600
+            and ref[1] - stable >= jump
+        ):
+            self.unstable = {
+                "since": now.isoformat(),
+                "before": ref[1],
+                "anchor": stable,
+                "anchor_since": now.isoformat(),
+            }
+            self._schedule_save()
+            self._fire("sensor_unstable", before=round(ref[1], 1), after=round(stable, 1))
+            recently = (
+                self.unstable_notified_at is not None
+                and now - self.unstable_notified_at < timedelta(hours=UNSTABLE_NOTIFY_HOURS)
+            )
+            if self._wants("health") and not recently:
+                self.unstable_notified_at = now
+                self._send(
+                    self._msg(
+                        "unstable",
+                        before=ref[1],
+                        after=stable,
+                        hours=self._num(CONF_DROP_HOLD),
+                    ),
+                    kind="unstable",
+                )
+            return
+        if ref is None or int(ref[0] // 3600) != int(ts // 3600):
+            self.hour_ref = [ts, stable]
+
+    def _settle(self, now: datetime, keep_trend: bool) -> None:
+        """The level is steady again after a sudden drop."""
+        self.unstable = None
+        self.hour_ref = [now.timestamp(), self.level or 0.0]
+        if not keep_trend and self.level is not None:
+            # What happened was not usage: the trend starts again from here.
+            self.samples = [[self._active_ts(now), round(self.level, 2)]]
+            self.level_ref = self.level
+            self.water_ref = self.water
+            self.cycle_level_start = self.level
+            self.cycle_water_start = self.water
+            self.forecast_notified = False
+        self._schedule_save()
+        self._fire("sensor_settled", level=round(self.level or 0.0, 1))
+
     def _add_sample(self, now: datetime) -> None:
         if self.level is None:
             return
@@ -570,6 +677,8 @@ class SaltMonitor:
         self.level = after
         self.candidate = None
         self.refill_pending = False
+        self.unstable = None
+        self.hour_ref = [now.timestamp(), after]
         self.samples = [[self._active_ts(now), round(after, 2)]]
         self.low_notified = False
         self.low_notified_at = None
@@ -588,7 +697,10 @@ class SaltMonitor:
         if self._wants("refill"):
             kg = self._msg("refill_kg", kg=record["added_kg"]) if record.get("added_kg") else ""
             interval = self._msg("refill_interval", days=lasted) if lasted and lasted >= 1 else ""
-            self._send(self._msg("refill", before=before, after=after, kg=kg, interval=interval))
+            self._send(
+                self._msg("refill", before=before, after=after, kg=kg, interval=interval),
+                kind="refill",
+            )
 
     @property
     def last_refill(self) -> datetime | None:
@@ -764,7 +876,7 @@ class SaltMonitor:
     @property
     def low(self) -> bool:
         level = self.current_level
-        return level is not None and level <= self.threshold
+        return level is not None and self.unstable is None and level <= self.threshold
 
     @property
     def status(self) -> str:
@@ -772,6 +884,8 @@ class SaltMonitor:
             return STATUS_FAULT
         if self.level is None:
             return STATUS_INITIALIZING
+        if self.unstable is not None:
+            return STATUS_UNSTABLE
         if self.low:
             return STATUS_LOW
         return STATUS_BRIDGE if self.salt_bridge else STATUS_GOOD
@@ -782,6 +896,8 @@ class SaltMonitor:
             return Forecast(status=FORECAST_WAITING, detail=DETAIL_INVALID)
         if self.refill_pending:
             return Forecast(status=FORECAST_CONFIRMING, detail=DETAIL_CONFIRMING)
+        if self.unstable is not None:
+            return Forecast(status=FORECAST_WAITING, detail=DETAIL_UNSTABLE)
         return self._computed
 
     @property
@@ -834,8 +950,8 @@ class SaltMonitor:
         )
         self._health_check(now)
         level = self.current_level
-        if level is None or self.candidate is not None:
-            # No alerts on a level that is missing or still being confirmed.
+        if level is None or self.candidate is not None or self.unstable is not None:
+            # No alerts on a level that is missing, being confirmed or not steady.
             return
         fc = self._computed
         empty_level = self._num(CONF_EMPTY_LEVEL)
@@ -861,6 +977,7 @@ class SaltMonitor:
                             bags=self._bags_text(),
                         ),
                         refill_action=True,
+                        kind="low",
                     )
             elif (
                 remind > 0
@@ -880,6 +997,7 @@ class SaltMonitor:
                             days=(now - low_since).total_seconds() / DAY,
                         ),
                         refill_action=True,
+                        kind="low",
                     )
         elif self.low_notified and level > self.threshold + HYSTERESIS:
             self.low_notified = False
@@ -893,7 +1011,7 @@ class SaltMonitor:
                 self._schedule_save()
                 self._fire("empty", level=round(level, 1))
                 if self._wants("empty"):
-                    self._send(self._msg("empty", level=level), refill_action=True)
+                    self._send(self._msg("empty", level=level), refill_action=True, kind="empty")
         elif self.empty_notified and level > empty_level + HYSTERESIS:
             self.empty_notified = False
             self._schedule_save()
@@ -920,7 +1038,8 @@ class SaltMonitor:
                         level=level,
                         rate=fc.rate or 0,
                         bags=self._bags_text(),
-                    )
+                    ),
+                    kind="forecast",
                 )
 
         if self.salt_bridge and not vacation and not self.bridge_notified:
@@ -928,7 +1047,10 @@ class SaltMonitor:
             self._schedule_save()
             self._fire("salt_bridge", litres=round(self.water_since_drop or 0), level=round(level, 1))
             if self._wants("bridge"):
-                self._send(self._msg("bridge", liters=self.water_since_drop or 0, level=level))
+                self._send(
+                    self._msg("bridge", liters=self.water_since_drop or 0, level=level),
+                    kind="bridge",
+                )
 
     def _bags_text(self) -> str:
         bags = self.bags_needed
@@ -945,14 +1067,15 @@ class SaltMonitor:
                         "health_bad",
                         entity=self.level_entity,
                         minutes=int(self._num(CONF_HEALTH_GRACE)),
-                    )
+                    ),
+                    kind="health_bad",
                 )
         elif self.source_ok and self.health_notified:
             self.health_notified = False
             self._schedule_save()
             self._fire("sensor_recovered")
             if self._wants("health"):
-                self._send(self._msg("health_ok"))
+                self._send(self._msg("health_ok"), kind="health_ok")
 
     @callback
     def _handle_tick(self, now: datetime) -> None:
@@ -967,6 +1090,7 @@ class SaltMonitor:
             self._process_state(self.hass.states.get(self.level_entity), now)
         else:
             self._evaluate(now)
+        self._flush_pending(now)
         self._notify_listeners()
 
     # ---------------------------------------------------------------- monthly
@@ -1027,7 +1151,8 @@ class SaltMonitor:
                 refills=previous["refills"],
                 level=self.level,
                 forecast=self._msg("summary_forecast", days=days) if days else "",
-            )
+            ),
+            kind="summary",
         )
 
     # ---------------------------------------------------------- notifications
@@ -1039,10 +1164,66 @@ class SaltMonitor:
             EVENT_ALERT, {"type": kind, "entry_id": self.entry.entry_id, **data}
         )
 
-    def _send(self, message: str, refill_action: bool = False) -> None:
+    def _send(self, message: str, refill_action: bool = False, kind: str = "info") -> None:
         if self.muted:
             return  # events still fire, so your own automations keep working
+        if self.in_quiet_hours():
+            self._hold(kind, message, refill_action)
+            return
         self.hass.async_create_task(self._async_send(message, refill_action))
+
+    def in_quiet_hours(self, now: datetime | None = None) -> bool:
+        """Between the quiet start and end time notifications wait."""
+        start = dt_util.parse_time(str(self.opt(CONF_QUIET_START) or ""))
+        end = dt_util.parse_time(str(self.opt(CONF_QUIET_END) or ""))
+        if start is None or end is None or start == end:
+            return False
+        current = dt_util.as_local(now or dt_util.utcnow()).time()
+        if start < end:
+            return start <= current < end
+        return current >= start or current < end
+
+    def _hold(self, kind: str, message: str, refill_action: bool) -> None:
+        """Keep a notification for after the quiet hours; the newest per kind."""
+        if kind == "health_ok" and any(p["kind"] == "health_bad" for p in self.pending):
+            # Gone and back within one night: nothing to tell.
+            self.pending = [p for p in self.pending if p["kind"] != "health_bad"]
+            self._schedule_save()
+            return
+        self.pending = [p for p in self.pending if p["kind"] != kind]
+        self.pending.append({"kind": kind, "message": message, "refill_action": refill_action})
+        self.pending = self.pending[-MAX_PENDING:]
+        self._schedule_save()
+
+    def _still_true(self, kind: str) -> bool:
+        """Whether a held notification still describes the situation."""
+        level = self.current_level
+        if kind == "low":
+            return self.low
+        if kind == "empty":
+            return (
+                level is not None
+                and self.unstable is None
+                and level <= self._num(CONF_EMPTY_LEVEL)
+            )
+        if kind == "forecast":
+            return not self.low and self.unstable is None
+        if kind == "health_bad":
+            return not self.source_ok
+        return True
+
+    def _flush_pending(self, now: datetime) -> None:
+        if not self.pending or self.in_quiet_hours(now):
+            return
+        pending, self.pending = self.pending, []
+        self._schedule_save()
+        if self.muted:
+            return
+        for item in pending:
+            if self._still_true(item["kind"]):
+                self.hass.async_create_task(
+                    self._async_send(item["message"], bool(item.get("refill_action")))
+                )
 
     def _add_todo(self) -> None:
         entity = self._entity(CONF_TODO_ENTITY)
@@ -1144,6 +1325,8 @@ class SaltMonitor:
         self.previous_rate = None
         self.samples = []
         self.refills = [r for r in self.refills if not r.get("imported")]
+        self.unstable = None
+        self.hour_ref = None
         self.forecast_notified = False
         self._trend_key = None
         await self._async_import_history()

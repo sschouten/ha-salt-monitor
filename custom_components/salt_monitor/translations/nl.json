@@ -31,11 +31,14 @@
             "data": {
               "notify_targets": "Meldingen sturen naar",
               "notify_events": "Welke meldingen wil je",
-              "remind_days": "Opnieuw herinneren zolang het zout bijna op is, elke"
+              "remind_days": "Opnieuw herinneren zolang het zout bijna op is, elke",
+              "quiet_start": "Stille uren vanaf",
+              "quiet_end": "Stille uren tot"
             },
             "data_description": {
               "notify_targets": "Kies er één of meer. Voor een andere actie typ je de actie gevolgd door het doel, bijvoorbeeld: whatsapp.send_message 0000000000@g.us",
-              "remind_days": "0 zet de herinnering uit."
+              "remind_days": "0 zet de herinnering uit.",
+              "quiet_start": "Tussen deze tijden wordt niets verstuurd. Wat daarna nog geldt, komt zodra de stille uren voorbij zijn. Laat beide leeg voor geen stille uren."
             }
           },
           "salt": {
@@ -76,11 +79,15 @@
               "refill_jump": "Stijging die als bijvullen telt",
               "refill_confirm": "Minuten dat een stijging moet aanhouden om als bijvullen te tellen",
               "smoothing_samples": "Aantal metingen voor afvlakking",
-              "health_grace": "Minuten onbereikbaar voor een melding"
+              "health_grace": "Minuten onbereikbaar voor een melding",
+              "drop_jump": "Daling binnen het uur die te snel is voor verbruik",
+              "drop_hold": "Uren dat het niveau stabiel moet zijn na zo'n daling"
             },
             "data_description": {
               "refill_confirm": "Voorkomt dat een open deksel of een verschoven zoutoppervlak als bijvullen telt. 0 bevestigt direct.",
-              "smoothing_samples": "Het niveau is de mediaan van zoveel metingen; dat haalt uitschieters weg. Gebruik 1 bij sensoren die zelden updaten."
+              "smoothing_samples": "Het niveau is de mediaan van zoveel metingen; dat haalt uitschieters weg. Gebruik 1 bij sensoren die zelden updaten.",
+              "drop_jump": "Na zo'n grote daling krijg je één melding en wachten de meldingen over het niveau, omdat het de sensor of een ingezakte zoutbrug is en geen normaal verbruik. 0 zet het uit.",
+              "drop_hold": "Als het niveau zo lang gelijk is gebleven telt het weer mee en begint de prognose opnieuw vanaf daar."
             }
           }
         }
@@ -102,6 +109,7 @@
           "low": "Bijna op",
           "salt_bridge": "Mogelijk zoutbrug",
           "sensor_fault": "Sensorstoring",
+          "sensor_unstable": "Meting onbetrouwbaar",
           "initializing": "Opstarten"
         }
       },
@@ -218,7 +226,7 @@
         "empty": "Bak is (bijna) leeg",
         "refill": "Bijvullen gedetecteerd",
         "bridge": "Mogelijke zoutbrug",
-        "health": "Niveausensor onbereikbaar",
+        "health": "Niveausensor onbereikbaar of niveau plotseling gezakt",
         "monthly": "Maandoverzicht"
       }
     }

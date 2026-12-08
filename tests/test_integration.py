@@ -49,6 +49,7 @@ async def _setup(hass: HomeAssistant, level="90", options=None, version=3, data=
         options={
             "smoothing_samples": 1,
             "refill_confirm": 0,
+            "drop_jump": 0,
             **(_options(options) if version == 3 else (options or {})),
         },
         unique_id=LEVEL,
@@ -944,3 +945,187 @@ async def test_reset_rebuilds_from_history(hass: HomeAssistant, monkeypatch):
     assert len(monitor.samples) >= 20 * 24 - 2
     assert _state(hass, "forecast_status").state == "available"
     assert len(_state(hass, "level").attributes["chart"]) <= 130
+
+
+JUMP = {"drop_jump": 10, "drop_hold": 6, "notify_forecast": False}
+
+
+async def test_sudden_drop_holds_the_alerts_until_steady(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    calls, _ = _mock_notify(hass)
+    events = []
+    hass.bus.async_listen("salt_monitor_alert", lambda e: events.append(e.data["type"]))
+    await _setup(hass, level="60", options=JUMP)
+    await _hours(hass, freezer, 3)
+
+    hass.states.async_set(LEVEL, "0", ATTRS)
+    await hass.async_block_till_done()
+    assert _state(hass, "status").state == "sensor_unstable"
+    assert _state(hass, "low_salt", "binary_sensor").state == "off"
+    assert _state(hass, "sensor_problem", "binary_sensor").state == "on"
+    assert _state(hass, "forecast_status").attributes["detail"] == "unstable"
+    assert len(calls) == 1
+    assert "dropped from 60% to 0%" in calls[0].data["message"]
+
+    # Jumping on does not send anything, and a rise back is not a refill.
+    await _hours(hass, freezer, 4)
+    hass.states.async_set(LEVEL, "16", ATTRS)
+    await hass.async_block_till_done()
+    await _hours(hass, freezer, 5)
+    assert _state(hass, "status").state == "sensor_unstable"
+    assert len(calls) == 1
+
+    await _hours(hass, freezer, 2)
+    assert _state(hass, "status").state == "low"
+    assert len(calls) == 2
+    assert "running low: 16%" in calls[1].data["message"]
+    assert sorted(events) == ["low", "sensor_settled", "sensor_unstable"]
+    # The drop is not usage: the trend starts again.
+    assert len(_monitor(hass).samples) <= 2
+
+
+async def test_drop_that_comes_back_changes_nothing(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    calls, _ = _mock_notify(hass)
+    await _setup(hass, level="60", options=JUMP)
+    await _hours(hass, freezer, 5)
+    samples = len(_monitor(hass).samples)
+
+    hass.states.async_set(LEVEL, "20", ATTRS)
+    await hass.async_block_till_done()
+    assert _state(hass, "status").state == "sensor_unstable"
+    freezer.tick(timedelta(minutes=10))
+    hass.states.async_set(LEVEL, "59", ATTRS)
+    await hass.async_block_till_done()
+
+    assert _state(hass, "status").state == "good"
+    assert len(_monitor(hass).samples) >= samples
+    assert len(calls) == 1
+    assert not _monitor(hass).refills
+
+
+async def test_slow_usage_is_not_a_sudden_drop(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    calls, _ = _mock_notify(hass)
+    await _setup(hass, level="60", options=JUMP)
+    await _feed(hass, freezer, days=3, start=60, per_day=6)
+    assert _state(hass, "status").state == "good"
+    assert len(calls) == 0
+
+
+async def test_refill_ends_the_hold(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    _mock_notify(hass)
+    await _setup(hass, level="40", options=JUMP)
+    await _hours(hass, freezer, 2)
+    hass.states.async_set(LEVEL, "5", ATTRS)
+    await hass.async_block_till_done()
+    assert _state(hass, "status").state == "sensor_unstable"
+    hass.states.async_set(LEVEL, "95", ATTRS)
+    await hass.async_block_till_done()
+    assert _state(hass, "status").state == "good"
+    assert len(_monitor(hass).refills) == 1
+
+
+QUIET = {"quiet_start": "22:00:00", "quiet_end": "07:00:00", "notify_forecast": False}
+
+
+def _at(freezer, hour, day=0):
+    local = dt_util.now().replace(hour=hour, minute=0, second=0, microsecond=0)
+    freezer.move_to(dt_util.as_utc(local) + timedelta(days=day))
+
+
+async def test_quiet_hours_hold_notifications_until_morning(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    calls, _ = _mock_notify(hass)
+    _at(freezer, 21)
+    await _setup(hass, level="30", options=QUIET)
+
+    _at(freezer, 23)
+    hass.states.async_set(LEVEL, "19", ATTRS)
+    await hass.async_block_till_done()
+    _at(freezer, 3, day=1)
+    hass.states.async_set(LEVEL, "4", ATTRS)
+    await hass.async_block_till_done()
+    assert len(calls) == 0
+    assert _state(hass, "status").state == "low"  # only the sending waits
+
+    _at(freezer, 7, day=1)
+    freezer.tick(timedelta(minutes=5))
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert len(calls) == 2
+    assert "running low" in calls[0].data["message"]
+    assert "empty" in calls[1].data["message"]
+    assert _monitor(hass).pending == []
+
+
+async def test_quiet_hours_drop_what_is_no_longer_true(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    calls, _ = _mock_notify(hass)
+    _at(freezer, 21)
+    await _setup(hass, level="30", options=QUIET)
+
+    _at(freezer, 23)
+    hass.states.async_set(LEVEL, "19", ATTRS)
+    await hass.async_block_till_done()
+    _at(freezer, 2, day=1)
+    hass.states.async_set(LEVEL, "90", ATTRS)
+    await hass.async_block_till_done()
+
+    _at(freezer, 8, day=1)
+    async_fire_time_changed(hass, dt_util.utcnow())
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    assert "refilled" in calls[0].data["message"]
+
+
+async def test_no_quiet_hours_by_default(hass: HomeAssistant, freezer: FrozenDateTimeFactory):
+    calls, _ = _mock_notify(hass)
+    _at(freezer, 3)
+    await _setup(hass, level="30", options={"notify_forecast": False})
+    hass.states.async_set(LEVEL, "19", ATTRS)
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+    assert not _monitor(hass).in_quiet_hours()
+
+
+async def test_test_notification_ignores_quiet_hours(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    calls, _ = _mock_notify(hass)
+    _at(freezer, 23)
+    await _setup(hass, level="60", options=QUIET)
+    await hass.services.async_call(
+        "button", "press", {"entity_id": "button.salt_monitor_test_notification"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert len(calls) == 1
+
+
+async def test_jumping_sensor_gives_few_notifications(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    """A level that falls in steps over three days, with the default settings."""
+    calls, _ = _mock_notify(hass)
+    await _setup(
+        hass,
+        level="52.3",
+        options={"drop_jump": 10, "smoothing_samples": 5, "refill_confirm": 30,
+                 "notify_forecast": False},
+    )
+    steps = [(52.3, 6), (28.6, 3), (35.1, 29), (26.5, 11), (0.0, 4), (15.7, 12)]
+    for value, hours in steps:
+        for _ in range(hours * 6):
+            freezer.tick(timedelta(minutes=10))
+            hass.states.async_set(LEVEL, f"{value}", ATTRS, force_update=True)
+            async_fire_time_changed(hass, dt_util.utcnow())
+            await hass.async_block_till_done()
+    messages = [c.data["message"] for c in calls]
+    assert len(messages) == 3, messages
+    assert "dropped from 52% to 29%" in messages[0]
+    assert "dropped from 26% to 0%" in messages[1]
+    assert "running low: 16%" in messages[2]
+    assert not _monitor(hass).refills

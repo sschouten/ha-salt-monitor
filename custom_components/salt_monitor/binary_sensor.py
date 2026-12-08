@@ -36,7 +36,7 @@ BINARY_SENSORS: tuple[SaltBinaryDescription, ...] = (
         translation_key="sensor_problem",
         device_class=BinarySensorDeviceClass.PROBLEM,
         entity_category=EntityCategory.DIAGNOSTIC,
-        value_fn=lambda m: m.faulted(),
+        value_fn=lambda m: m.faulted() or m.unstable is not None,
     ),
 )
 

@@ -31,11 +31,14 @@
             "data": {
               "notify_targets": "Send notifications to",
               "notify_events": "Which notifications do you want",
-              "remind_days": "Remind again while salt stays low, every"
+              "remind_days": "Remind again while salt stays low, every",
+              "quiet_start": "Quiet hours from",
+              "quiet_end": "Quiet hours until"
             },
             "data_description": {
               "notify_targets": "Pick one or more. To send through another action, type the action followed by its target, for example: whatsapp.send_message 0000000000@g.us",
-              "remind_days": "0 turns the reminder off."
+              "remind_days": "0 turns the reminder off.",
+              "quiet_start": "Between these times nothing is sent. What still holds afterwards is sent when the quiet hours end. Leave both empty for no quiet hours."
             }
           },
           "salt": {
@@ -76,11 +79,15 @@
               "refill_jump": "Rise that counts as a refill",
               "refill_confirm": "Minutes a rise must last to count as a refill",
               "smoothing_samples": "Readings used for smoothing",
-              "health_grace": "Minutes unreachable before alerting"
+              "health_grace": "Minutes unreachable before alerting",
+              "drop_jump": "Drop within the hour that is too fast to be usage",
+              "drop_hold": "Hours the level must be steady after such a drop"
             },
             "data_description": {
               "refill_confirm": "Keeps an open lid or a shifted salt surface from counting as a refill. 0 confirms at once.",
-              "smoothing_samples": "The level is the median of this many readings, which removes outliers. Use 1 for sensors that update rarely."
+              "smoothing_samples": "The level is the median of this many readings, which removes outliers. Use 1 for sensors that update rarely.",
+              "drop_jump": "After a drop this large you get one notification and the alerts about the level wait, because it is the sensor or a collapsed salt bridge and not normal usage. 0 turns it off.",
+              "drop_hold": "Once the level has stayed the same this long it counts again and the forecast starts over from there."
             }
           }
         }
@@ -102,6 +109,7 @@
           "low": "Low salt",
           "salt_bridge": "Possible salt bridge",
           "sensor_fault": "Sensor fault",
+          "sensor_unstable": "Unreliable reading",
           "initializing": "Starting"
         }
       },
@@ -218,7 +226,7 @@
         "empty": "Tank is (almost) empty",
         "refill": "Refill detected",
         "bridge": "Possible salt bridge",
-        "health": "Level sensor unreachable",
+        "health": "Level sensor unreachable or level dropped suddenly",
         "monthly": "Monthly summary"
       }
     }

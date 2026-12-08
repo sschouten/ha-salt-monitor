@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- Sudden drops: a level that falls 10 points or more within the hour is not usage but the sensor or a collapsed salt bridge. You get one notification, the status becomes "Unreliable reading" and the low and empty alerts wait until the level has been steady for 6 hours. A rise back to the old level is not counted as a refill. Both values are under Advanced; 0 turns it off.
+- Quiet hours: between two times of your choice nothing is sent. When they end you get what still holds, at most one notification per kind. Off until you set the times under Notifications.
+- New events `sensor_unstable` and `sensor_settled`.
+
 ## 0.4.4
 
 - The bags of the last refill can always be entered or corrected under the refill history on the card, also for refills that came from the history import.
