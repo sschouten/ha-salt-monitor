@@ -947,7 +947,7 @@ async def test_reset_rebuilds_from_history(hass: HomeAssistant, monkeypatch):
     assert len(_state(hass, "level").attributes["chart"]) <= 130
 
 
-JUMP = {"drop_jump": 10, "drop_hold": 6, "notify_forecast": False}
+JUMP = {"drop_jump": 10, "drop_hold": 6, "drop_count": 1, "notify_forecast": False}
 
 
 async def test_sudden_drop_holds_the_alerts_until_steady(
@@ -966,7 +966,7 @@ async def test_sudden_drop_holds_the_alerts_until_steady(
     assert _state(hass, "sensor_problem", "binary_sensor").state == "on"
     assert _state(hass, "forecast_status").attributes["detail"] == "unstable"
     assert len(calls) == 1
-    assert "dropped from 60% to 0%" in calls[0].data["message"]
+    assert "most recently from 60% to 0%" in calls[0].data["message"]
 
     # Jumping on does not send anything, and a rise back is not a refill.
     await _hours(hass, freezer, 4)
@@ -1124,8 +1124,41 @@ async def test_jumping_sensor_gives_few_notifications(
             async_fire_time_changed(hass, dt_util.utcnow())
             await hass.async_block_till_done()
     messages = [c.data["message"] for c in calls]
-    assert len(messages) == 3, messages
-    assert "dropped from 52% to 29%" in messages[0]
-    assert "dropped from 26% to 0%" in messages[1]
-    assert "running low: 16%" in messages[2]
+    # Two sudden drops: below the three that give a notification.
+    assert len(messages) == 1, messages
+    assert "running low: 16%" in messages[0]
     assert not _monitor(hass).refills
+
+
+async def test_sudden_drop_is_reported_after_the_third_time(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    calls, _ = _mock_notify(hass)
+    await _setup(hass, level="60", options={**JUMP, "drop_count": 3})
+    await _hours(hass, freezer, 2)
+    for number in (1, 2, 3):
+        hass.states.async_set(LEVEL, "30", ATTRS)
+        await hass.async_block_till_done()
+        assert _state(hass, "status").state == "sensor_unstable"  # held every time
+        assert len(calls) == (1 if number == 3 else 0)
+        freezer.tick(timedelta(minutes=10))
+        hass.states.async_set(LEVEL, "60", ATTRS)
+        await hass.async_block_till_done()
+        await _hours(hass, freezer, 20)
+    assert "dropped suddenly 3× in the last 7 days" in calls[0].data["message"]
+
+
+async def test_sudden_drops_far_apart_are_not_reported(
+    hass: HomeAssistant, freezer: FrozenDateTimeFactory
+):
+    calls, _ = _mock_notify(hass)
+    await _setup(hass, level="60", options={**JUMP, "drop_count": 3})
+    await _hours(hass, freezer, 2)
+    for _ in range(4):
+        hass.states.async_set(LEVEL, "30", ATTRS)
+        await hass.async_block_till_done()
+        freezer.tick(timedelta(minutes=10))
+        hass.states.async_set(LEVEL, "60", ATTRS)
+        await hass.async_block_till_done()
+        await _hours(hass, freezer, 24 * 4, step_minutes=240)
+    assert len(calls) == 0

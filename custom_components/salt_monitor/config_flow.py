@@ -20,6 +20,7 @@ from .const import (
     CONF_BRIDGE_LITERS,
     CONF_CAPACITY_KG,
     CONF_CAPACITY_LEARNED,
+    CONF_DROP_COUNT,
     CONF_DROP_HOLD,
     CONF_DROP_JUMP,
     CONF_EMPTY_LEVEL,
@@ -224,6 +225,7 @@ def _options_schema(hass: HomeAssistant, d: dict[str, Any]) -> vol.Schema:
                         _req(CONF_HEALTH_GRACE, d): _box(5, 1440, 5, "min"),
                         _req(CONF_DROP_JUMP, d): _box(0, 100, 1, "%"),
                         _req(CONF_DROP_HOLD, d): _box(0, 72, 1, "h"),
+                        _req(CONF_DROP_COUNT, d): _box(1, 20, 1),
                     }
                 ),
                 {"collapsed": True},

@@ -81,13 +81,15 @@
               "smoothing_samples": "Aantal metingen voor afvlakking",
               "health_grace": "Minuten onbereikbaar voor een melding",
               "drop_jump": "Daling binnen het uur die te snel is voor verbruik",
-              "drop_hold": "Uren dat het niveau stabiel moet zijn na zo'n daling"
+              "drop_hold": "Uren dat het niveau stabiel moet zijn na zo'n daling",
+              "drop_count": "Plotselinge dalingen binnen 7 dagen voordat je een melding krijgt"
             },
             "data_description": {
               "refill_confirm": "Voorkomt dat een open deksel of een verschoven zoutoppervlak als bijvullen telt. 0 bevestigt direct.",
               "smoothing_samples": "Het niveau is de mediaan van zoveel metingen; dat haalt uitschieters weg. Gebruik 1 bij sensoren die zelden updaten.",
-              "drop_jump": "Na zo'n grote daling krijg je één melding en wachten de meldingen over het niveau, omdat het de sensor of een ingezakte zoutbrug is en geen normaal verbruik. 0 zet het uit.",
-              "drop_hold": "Als het niveau zo lang gelijk is gebleven telt het weer mee en begint de prognose opnieuw vanaf daar."
+              "drop_jump": "Na zo'n grote daling wachten de meldingen over het niveau, omdat het de sensor of een ingezakte zoutbrug is en geen normaal verbruik. 0 zet het uit.",
+              "drop_hold": "Als het niveau zo lang gelijk is gebleven telt het weer mee en begint de prognose opnieuw vanaf daar.",
+              "drop_count": "Eén daling kan een hapering van de sensor zijn. De meldingen wachten elke keer; de melding zelf komt pas als het blijft gebeuren."
             }
           }
         }

@@ -37,7 +37,7 @@ Alles zit in deze ene repository. De integratie brengt zijn eigen kaart mee, en 
 | **Eerlijke prognose** | Een robuuste trend door dagwaarden. Zonder genoeg consistente data zegt hij waarom, in plaats van te gokken. |
 | **Bijvuldetectie** | Een stijging binnen het uur die vijf minuten stabiel blijft. Een open deksel of een niveau dat langzaam omhoog kruipt telt niet. |
 | **Zoutbrug-detectie** | Met een watermeter: er wordt water verbruikt maar het zout zakt niet. |
-| **Plotselinge dalingen** | Een niveau dat sneller zakt dan zout verbruikt kan worden, is de sensor of een ingezakte zoutbrug. Je krijgt één melding en de meldingen wachten tot het niveau weer stabiel is. |
+| **Plotselinge dalingen** | Een niveau dat sneller zakt dan zout verbruikt kan worden, is de sensor of een ingezakte zoutbrug. De meldingen wachten tot het niveau weer stabiel is, en je hoort het als het blijft gebeuren. |
 | **Kilo's en kosten** | Kilo's over, verbruik per maand, zakken die erbij passen en kosten per jaar. De inhoud van de bak wordt geleerd uit de zakken die je erin doet. |
 | **Meldingen** | Vooraf waarschuwen, bijna op met herinnering, leeg, bijgevuld, zoutbrug, sensor onbereikbaar en een maandoverzicht, naar zoveel doelen als je wilt. Stille uren houden ze vast tot de ochtend. Nederlands en Engels. |
 | **Bijgevuld vanaf je telefoon** | De mobiele melding heeft een knop die het bijvullen markeert. |
@@ -79,7 +79,7 @@ Al het andere is optioneel en staat onder **Configureren**:
 | Meldingen | Doelen, één lijst met de meldingen die je wilt, het herinneringsinterval (standaard elke 3 dagen), stille uren (standaard uit) |
 | Kilo's en kosten | Zakgewicht (standaard 25 kg), prijs per zak, en het zout in een volle bak als je dat liever intypt dan laat leren |
 | Watermeter, aanwezigheid en boodschappenlijst | Watermeter en liters zonder daling voor een zoutbrug-waarschuwing (standaard 4000 L), pauzeren als er niemand thuis is (aan), to-do-lijst. Een gevonden watermeter en boodschappenlijst zijn al ingevuld |
-| Geavanceerd | Dagen nodig voor een prognose (7), leeg-niveau (5 %), stijging voor bijvullen (10 %) en langste bevestigingstijd (30 min), afvlakking (5), sensormarge (30 min), daling binnen het uur die te snel is voor verbruik (10 %) en hoe lang het niveau daarna stabiel moet zijn (6 uur) |
+| Geavanceerd | Dagen nodig voor een prognose (7), leeg-niveau (5 %), stijging voor bijvullen (10 %) en langste bevestigingstijd (30 min), afvlakking (5), sensormarge (30 min), daling binnen het uur die te snel is voor verbruik (10 %) hoe lang het niveau daarna stabiel moet zijn (6 uur) en na hoeveel van zulke dalingen in 7 dagen je een melding krijgt (3) |
 
 ## Dashboardkaart
 

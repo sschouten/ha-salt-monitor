@@ -37,6 +37,7 @@ from .const import (
     CONF_BRIDGE_LITERS,
     CONF_CAPACITY_KG,
     CONF_CAPACITY_LEARNED,
+    CONF_DROP_COUNT,
     CONF_DROP_HOLD,
     CONF_DROP_JUMP,
     CONF_EMPTY_LEVEL,
@@ -72,6 +73,7 @@ from .const import (
     DETAIL_WAITING,
     DOMAIN,
     DROP_STEP,
+    DROP_WINDOW_DAYS,
     EVENT_ALERT,
     EVENT_MOBILE_ACTION,
     FORECAST_AVAILABLE,
@@ -100,7 +102,6 @@ from .const import (
     STORAGE_VERSION,
     SUMMARY_HOUR,
     TICK_MINUTES,
-    UNSTABLE_NOTIFY_HOURS,
     VACATION_HOURS,
 )
 from .forecast import DAY, Forecast, Trend, compute, trend
@@ -122,7 +123,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "bridge": "🧂🧱 Possible salt bridge: {liters:.0f} L of water used while the salt level stayed at {level:.0f}%. Check whether the salt has caked together or whether the softener still regenerates.",
         "health_bad": "📡⚠️ Salt level sensor ({entity}) has been unreachable for {minutes} minutes. The salt level is not being monitored.",
         "health_ok": "✅ Salt level sensor is reachable again.",
-        "unstable": "🧂📡 The salt level dropped from {before:.0f}% to {after:.0f}% within the hour. That is too fast for normal use: check the sensor and the salt (a collapsed salt bridge looks like this too). Alerts about the level wait until it has been steady for {hours:g} hours.",
+        "unstable": "🧂📡 The salt level dropped suddenly {count}× in the last {days} days, most recently from {before:.0f}% to {after:.0f}%. That is too fast for normal use: check the sensor and the salt (a collapsed salt bridge looks like this too). Alerts about the level wait until it has been steady for {hours:g} hours.",
         "summary": "🧂📊 Salt in {month}: {used:.0f}% used{used_kg}, {refills} refill(s). Now {level:.0f}%.{forecast}",
         "summary_kg": " (about {kg:.0f} kg)",
         "summary_forecast": " Refill in about {days:.0f} days.",
@@ -154,7 +155,7 @@ MESSAGES: dict[str, dict[str, str]] = {
         "bridge": "🧂🧱 Mogelijk een zoutbrug: {liters:.0f} L water verbruikt terwijl het zoutniveau op {level:.0f}% bleef staan. Controleer of het zout is samengeklonterd en of de ontharder nog regenereert.",
         "health_bad": "📡⚠️ Zoutniveausensor ({entity}) is al {minutes} minuten niet bereikbaar. Het zoutniveau wordt niet bewaakt.",
         "health_ok": "✅ Zoutniveausensor is weer bereikbaar.",
-        "unstable": "🧂📡 Het zoutniveau zakte binnen het uur van {before:.0f}% naar {after:.0f}%. Dat is te snel voor normaal verbruik: controleer de sensor en het zout (een ingezakte zoutbrug ziet er ook zo uit). Meldingen over het niveau wachten tot het {hours:g} uur stabiel is.",
+        "unstable": "🧂📡 Het zoutniveau zakte de afgelopen {days} dagen {count}× plotseling, het laatst van {before:.0f}% naar {after:.0f}%. Dat is te snel voor normaal verbruik: controleer de sensor en het zout (een ingezakte zoutbrug ziet er ook zo uit). Meldingen over het niveau wachten tot het {hours:g} uur stabiel is.",
         "summary": "🧂📊 Zout in {month}: {used:.0f}% verbruikt{used_kg}, {refills} keer bijgevuld. Nu {level:.0f}%.{forecast}",
         "summary_kg": " (ongeveer {kg:.0f} kg)",
         "summary_forecast": " Bijvullen over ongeveer {days:.0f} dagen.",
@@ -250,7 +251,7 @@ class SaltMonitor:
         self.todo_added: bool = False
         # A sudden drop: alerts wait until the level has been steady again
         self.unstable: dict[str, Any] | None = None
-        self.unstable_notified_at: datetime | None = None
+        self.drops: list[str] = []  # times of recent sudden drops
         self.hour_ref: list[float] | None = None  # [timestamp, level]
         # Notifications held back during quiet hours
         self.pending: list[dict[str, Any]] = []
@@ -350,7 +351,7 @@ class SaltMonitor:
         self.health_notified = bool(stored.get("health_notified", False))
         self.todo_added = bool(stored.get("todo_added", False))
         self.unstable = stored.get("unstable")
-        self.unstable_notified_at = _dt(stored.get("unstable_notified_at"))
+        self.drops = stored.get("drops") or []
         self.hour_ref = stored.get("hour_ref")
         self.pending = stored.get("pending") or []
         self.away_since = _dt(stored.get("away_since"))
@@ -428,7 +429,7 @@ class SaltMonitor:
             "health_notified": self.health_notified,
             "todo_added": self.todo_added,
             "unstable": self.unstable,
-            "unstable_notified_at": _iso(self.unstable_notified_at),
+            "drops": self.drops,
             "hour_ref": self.hour_ref,
             "pending": self.pending,
             "away_since": _iso(self.away_since),
@@ -599,21 +600,24 @@ class SaltMonitor:
             }
             self._schedule_save()
             self._fire("sensor_unstable", before=round(ref[1], 1), after=round(stable, 1))
-            recently = (
-                self.unstable_notified_at is not None
-                and now - self.unstable_notified_at < timedelta(hours=UNSTABLE_NOTIFY_HOURS)
-            )
-            if self._wants("health") and not recently:
-                self.unstable_notified_at = now
-                self._send(
-                    self._msg(
-                        "unstable",
-                        before=ref[1],
-                        after=stable,
-                        hours=self._num(CONF_DROP_HOLD),
-                    ),
-                    kind="unstable",
-                )
+            # Once can be a glitch; a notification follows when it keeps happening.
+            cutoff = now - timedelta(days=DROP_WINDOW_DAYS)
+            self.drops = [t for t in self.drops if (_dt(t) or now) >= cutoff]
+            self.drops.append(now.isoformat())
+            if len(self.drops) >= max(1, int(self._num(CONF_DROP_COUNT))):
+                count, self.drops = len(self.drops), []
+                if self._wants("health"):
+                    self._send(
+                        self._msg(
+                            "unstable",
+                            count=count,
+                            days=DROP_WINDOW_DAYS,
+                            before=ref[1],
+                            after=stable,
+                            hours=self._num(CONF_DROP_HOLD),
+                        ),
+                        kind="unstable",
+                    )
             return
         if ref is None or int(ref[0] // 3600) != int(ts // 3600):
             self.hour_ref = [ts, stable]

@@ -37,7 +37,7 @@ Everything is in this one repository. The integration brings its own card, and a
 | **Honest forecast** | A robust trend through daily levels. Without enough consistent data it says why instead of guessing. |
 | **Refill detection** | A rise within the hour that holds steady for five minutes. An open lid or a level that creeps up does not count. |
 | **Salt bridge detection** | With a water meter: water keeps being used but the salt does not drop. |
-| **Sudden drops** | A level that falls faster than salt can be used is the sensor or a collapsed salt bridge. You get one notification and the alerts wait until the level is steady again. |
+| **Sudden drops** | A level that falls faster than salt can be used is the sensor or a collapsed salt bridge. The alerts wait until the level is steady again, and you are told when it keeps happening. |
 | **Kilograms and cost** | Kilograms left, usage per month, bags that fit and cost per year. The tank capacity is learned from the bags you put in. |
 | **Notifications** | Early warning, low salt with a reminder, empty, refill, salt bridge, sensor unreachable and a monthly summary, to as many targets as you like. Quiet hours hold them until the morning. English and Dutch. |
 | **Refilled from your phone** | The mobile notification has a button that marks the refill. |
@@ -79,7 +79,7 @@ Everything else is optional and lives under **Configure**:
 | Notifications | Targets, one list of the notifications you want, the reminder interval (default every 3 days), quiet hours (off by default) |
 | Kilograms and cost | Bag weight (default 25 kg), bag price, and the salt in a full tank if you would rather type it than have it learned |
 | Water meter, presence and shopping list | Water meter and litres without a drop before a salt bridge warning (default 4000 L), pause when nobody is home (on), to-do list. A water meter and a shopping list that are found are filled in for you |
-| Advanced | Days needed for a forecast (7), empty level (5 %), refill rise (10 %) and longest confirmation time (30 min), smoothing (5), sensor grace (30 min), drop within the hour that is too fast to be usage (10 %) and how long the level must be steady afterwards (6 h) |
+| Advanced | Days needed for a forecast (7), empty level (5 %), refill rise (10 %) and longest confirmation time (30 min), smoothing (5), sensor grace (30 min), drop within the hour that is too fast to be usage (10 %) how long the level must be steady afterwards (6 h) and after how many such drops in 7 days you are notified (3) |
 
 ## Dashboard card
 

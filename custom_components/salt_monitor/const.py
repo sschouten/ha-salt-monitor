@@ -67,6 +67,7 @@ CONF_SMOOTHING = "smoothing_samples"
 CONF_HEALTH_GRACE = "health_grace"
 CONF_DROP_JUMP = "drop_jump"
 CONF_DROP_HOLD = "drop_hold"
+CONF_DROP_COUNT = "drop_count"
 
 DEFAULTS: dict[str, object] = {
     CONF_NOTIFY_TARGETS: [],
@@ -94,6 +95,7 @@ DEFAULTS: dict[str, object] = {
     CONF_HEALTH_GRACE: 30,
     CONF_DROP_JUMP: 10,
     CONF_DROP_HOLD: 6,
+    CONF_DROP_COUNT: 3,
 }
 
 DEFAULT_LOW_THRESHOLD = 20.0
@@ -135,8 +137,8 @@ HOME_ZONE = "zone.home"
 JUMP_BAND = 3.0
 # A sudden drop is compared with the level of at most this long ago
 JUMP_WINDOW_HOURS = 2
-# At most one "level dropped suddenly" notification in this many hours
-UNSTABLE_NOTIFY_HOURS = 24
+# Sudden drops count towards the notification for this many days
+DROP_WINDOW_DAYS = 7
 # Notifications held back during quiet hours; one per kind
 MAX_PENDING = 10
 
